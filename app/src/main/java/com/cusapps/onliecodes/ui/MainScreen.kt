@@ -1,5 +1,6 @@
 package com.cusapps.onliecodes.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -23,6 +24,7 @@ import com.cusapps.onliecodes.ui.components.CodeEditor
 import com.cusapps.onliecodes.ui.components.FileTabs
 import com.cusapps.onliecodes.ui.components.FileTree
 import com.cusapps.onliecodes.ui.theme.LocalEditorPalette
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -59,6 +61,8 @@ fun MainScreen(
     isRestoringSession: Boolean = false
 ) {
     var showSidebar by remember { mutableStateOf(true) }
+    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
     var showOptionsMenu by remember { mutableStateOf(false) }
     var showSettingsDialog by remember { mutableStateOf(false) }
     
@@ -71,149 +75,193 @@ fun MainScreen(
     var dialogTargetFile by remember { mutableStateOf<ProjectFile?>(null) }
     var dialogInputText by remember { mutableStateOf("") }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text(projectName ?: "Onlie Codes") },
-                navigationIcon = {
-                    IconButton(onClick = { showSidebar = !showSidebar }) {
-                        Icon(Icons.Default.Menu, contentDescription = "Toggle Sidebar")
-                    }
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val isCompact = maxWidth < 600.dp
+        val sidebarAvailable = projectName != null && !isRestoringSession
+        val palette = LocalEditorPalette.current
+
+        LaunchedEffect(isCompact, sidebarAvailable) {
+            if (!isCompact || !sidebarAvailable) drawerState.close()
+        }
+        BackHandler(enabled = isCompact && drawerState.isOpen) {
+            scope.launch { drawerState.close() }
+        }
+
+        val sidebar: @Composable () -> Unit = {
+            FileTree(
+                projectFiles = projectFiles,
+                onFileClick = { file ->
+                    onFileClick(file)
+                    if (isCompact) scope.launch { drawerState.close() }
                 },
-                actions = {
-                    if (projectName == null) {
-                        Button(onClick = onOpenFolderClick, enabled = !isSaving && !isRestoringSession) {
-                            Icon(Icons.Default.FolderOpen, contentDescription = null)
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Open Folder")
-                        }
+                onToggleExpand = onToggleExpand,
+                onCreateFile = { parent ->
+                    dialogTargetFile = parent
+                    dialogInputText = ""
+                    showCreateFileDialog = true
+                },
+                onCreateFolder = { parent ->
+                    dialogTargetFile = parent
+                    dialogInputText = ""
+                    showCreateFolderDialog = true
+                },
+                onDeleteFile = { target ->
+                    dialogTargetFile = target
+                    showDeleteDialog = true
+                },
+                onRenameFile = { target ->
+                    dialogTargetFile = target
+                    dialogInputText = target.name
+                    showRenameDialog = true
+                }
+            )
+        }
+
+        ModalNavigationDrawer(
+            drawerState = drawerState,
+            gesturesEnabled = isCompact && sidebarAvailable,
+            drawerContent = {
+                if (isCompact && sidebarAvailable) {
+                    ModalDrawerSheet(
+                        modifier = Modifier
+                            .widthIn(max = (maxWidth - 48.dp).coerceAtLeast(0.dp))
+                            .width(280.dp),
+                        drawerContainerColor = palette.surface
+                    ) {
+                        sidebar()
                     }
-                    if (activeFile != null) {
-                        IconButton(onClick = onSaveClick, enabled = activeFile.isModified && !isSaving && !isRestoringSession) {
-                            if (isSaving) {
-                                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Default.Save,
-                                    contentDescription = "Save Current File",
-                                    tint = if (activeFile.isModified) MaterialTheme.colorScheme.primary else Color.Gray
+                }
+            }
+        ) {
+            Scaffold(
+                topBar = {
+                    TopAppBar(
+                        title = { Text(projectName ?: "Onlie Codes") },
+                        navigationIcon = {
+                            IconButton(
+                                enabled = sidebarAvailable,
+                                onClick = {
+                                    if (isCompact) {
+                                        scope.launch {
+                                            if (drawerState.isOpen) drawerState.close() else drawerState.open()
+                                        }
+                                    } else {
+                                        showSidebar = !showSidebar
+                                    }
+                                }
+                            ) {
+                                Icon(Icons.Default.Menu, contentDescription = "Toggle Sidebar")
+                            }
+                        },
+                        actions = {
+                            if (projectName == null) {
+                                Button(onClick = onOpenFolderClick, enabled = !isSaving && !isRestoringSession) {
+                                    Icon(Icons.Default.FolderOpen, contentDescription = null)
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Open Folder")
+                                }
+                            }
+                            if (activeFile != null) {
+                                IconButton(onClick = onSaveClick, enabled = activeFile.isModified && !isSaving && !isRestoringSession) {
+                                    if (isSaving) {
+                                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Default.Save,
+                                            contentDescription = "Save Current File",
+                                            tint = if (activeFile.isModified) MaterialTheme.colorScheme.primary else Color.Gray
+                                        )
+                                    }
+                                }
+                            }
+                            Box {
+                                IconButton(onClick = { showOptionsMenu = true }) {
+                                    Icon(Icons.Default.MoreVert, contentDescription = "Options")
+                                }
+                                DropdownMenu(
+                                    expanded = showOptionsMenu,
+                                    onDismissRequest = { showOptionsMenu = false }
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text("Open New Project") },
+                                        enabled = !isSaving && !isRestoringSession,
+                                        leadingIcon = { Icon(Icons.Default.CreateNewFolder, contentDescription = null) },
+                                        onClick = {
+                                            showOptionsMenu = false
+                                            onInitializeProjectClick()
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Settings") },
+                                        leadingIcon = { Icon(Icons.Default.Settings, contentDescription = null) },
+                                        onClick = {
+                                            showOptionsMenu = false
+                                            showSettingsDialog = true
+                                        }
+                                    )
+                                }
+                            }
+                        },
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            titleContentColor = MaterialTheme.colorScheme.onSurface,
+                            navigationIconContentColor = MaterialTheme.colorScheme.onSurface,
+                            actionIconContentColor = MaterialTheme.colorScheme.onSurface
+                        )
+                    )
+                }
+            ) { paddingValues ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(paddingValues)
+                        .background(palette.background)
+                ) {
+                    if (!isCompact && showSidebar && sidebarAvailable) sidebar()
+
+                    // Editor Work Area
+                    Column(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .weight(1f)
+                    ) {
+                        if (isRestoringSession) {
+                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    CircularProgressIndicator()
+                                    Text("Restoring session...", color = palette.muted)
+                                }
+                            }
+                        } else if (openFiles.isNotEmpty()) {
+                            FileTabs(
+                                openFiles = openFiles,
+                                activeFile = activeFile,
+                                onTabSelect = onTabSelect,
+                                onTabClose = onTabClose,
+                                canCloseTabs = !isSaving
+                            )
+
+                            if (activeFile != null) {
+                                CodeEditor(
+                                    content = activeFile.content,
+                                    onContentChange = onContentChange,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                        } else {
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = if (projectName == null) "Open a directory to begin coding" else "Select a file to edit",
+                                    color = palette.muted
                                 )
                             }
                         }
-                    }
-                    Box {
-                        IconButton(onClick = { showOptionsMenu = true }) {
-                            Icon(Icons.Default.MoreVert, contentDescription = "Options")
-                        }
-                        DropdownMenu(
-                            expanded = showOptionsMenu,
-                            onDismissRequest = { showOptionsMenu = false }
-                        ) {
-                        DropdownMenuItem(
-                            text = { Text("Open New Project") },
-                            enabled = !isSaving && !isRestoringSession,
-                            leadingIcon = { Icon(Icons.Default.CreateNewFolder, contentDescription = null) },
-                            onClick = {
-                                showOptionsMenu = false
-                                onInitializeProjectClick()
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Settings") },
-                            leadingIcon = { Icon(Icons.Default.Settings, contentDescription = null) },
-                            onClick = {
-                                showOptionsMenu = false
-                                showSettingsDialog = true
-                            }
-                        )
-                        }
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface,
-                    navigationIconContentColor = MaterialTheme.colorScheme.onSurface,
-                    actionIconContentColor = MaterialTheme.colorScheme.onSurface
-                )
-            )
-        }
-    ) { paddingValues ->
-        val palette = LocalEditorPalette.current
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-                .background(palette.background)
-        ) {
-            // Sidebar Navigation Tree
-            if (showSidebar && projectName != null && !isRestoringSession) {
-                FileTree(
-                    projectFiles = projectFiles,
-                    onFileClick = onFileClick,
-                    onToggleExpand = onToggleExpand,
-                    onCreateFile = { parent ->
-                        dialogTargetFile = parent
-                        dialogInputText = ""
-                        showCreateFileDialog = true
-                    },
-                    onCreateFolder = { parent ->
-                        dialogTargetFile = parent
-                        dialogInputText = ""
-                        showCreateFolderDialog = true
-                    },
-                    onDeleteFile = { target ->
-                        dialogTargetFile = target
-                        showDeleteDialog = true
-                    },
-                    onRenameFile = { target ->
-                        dialogTargetFile = target
-                        dialogInputText = target.name
-                        showRenameDialog = true
-                    }
-                )
-            }
-
-            // Editor Work Area
-            Column(
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .weight(1f)
-            ) {
-                if (isRestoringSession) {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            CircularProgressIndicator()
-                            Text("Restoring session...", color = palette.muted)
-                        }
-                    }
-                } else if (openFiles.isNotEmpty()) {
-                    FileTabs(
-                        openFiles = openFiles,
-                        activeFile = activeFile,
-                        onTabSelect = onTabSelect,
-                        onTabClose = onTabClose,
-                        canCloseTabs = !isSaving
-                    )
-                    
-                    if (activeFile != null) {
-                        CodeEditor(
-                            content = activeFile.content,
-                            onContentChange = onContentChange,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    }
-                } else {
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = if (projectName == null) "Open a directory to begin coding" else "Select a file to edit",
-                            color = LocalEditorPalette.current.muted
-                        )
                     }
                 }
             }

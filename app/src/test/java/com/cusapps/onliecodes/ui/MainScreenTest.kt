@@ -1,21 +1,31 @@
 package com.cusapps.onliecodes.ui
 
 import android.net.Uri
+import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
+import androidx.compose.ui.unit.dp
 import com.cusapps.onliecodes.model.OpenFile
 import com.cusapps.onliecodes.model.ProjectFile
 import com.cusapps.onliecodes.ui.theme.OnlieCodesTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -26,7 +36,7 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34])
 class MainScreenTest {
     @get:Rule
-    val compose = createComposeRule()
+    val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val first = OpenFile(Uri.parse("content://files/first.kt"), "first.kt", "edited", "original")
     private val second = OpenFile(Uri.parse("content://files/second.kt"), "second.kt", "edited", "original")
@@ -45,7 +55,9 @@ class MainScreenTest {
         projectName: String? = "Project",
         pendingFiles: List<OpenFile>? = files,
         projectFiles: List<ProjectFile> = emptyList(),
-        onDelete: (ProjectFile) -> Unit = {}
+        onDelete: (ProjectFile) -> Unit = {},
+        onFileClick: (ProjectFile) -> Unit = {},
+        onToggleExpand: (ProjectFile) -> Unit = {}
     ) {
         displayedError = errorMessage
         compose.setContent {
@@ -64,8 +76,8 @@ class MainScreenTest {
                     onSelectProjectClick = {},
                     onInitializeProjectClick = {},
                     onProjectMissingDismissed = {},
-                    onFileClick = {},
-                    onToggleExpand = {},
+                    onFileClick = onFileClick,
+                    onToggleExpand = onToggleExpand,
                     onTabSelect = {},
                     onTabClose = {},
                     onContentChange = {},
@@ -84,6 +96,127 @@ class MainScreenTest {
                 )
             }
         }
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h800dp-mdpi")
+    fun compactDrawerDefaultsClosedAndOverlaysFullWidthEditor() {
+        showConfirmation(listOf(first), pendingFiles = null)
+
+        compose.onNodeWithText("PROJECT FILES").assertIsNotDisplayed()
+        val editorWidth = compose.onNode(hasSetTextAction()).fetchSemanticsNode().boundsInRoot.width
+        val screenWidth = compose.onRoot().fetchSemanticsNode().boundsInRoot.width
+        assertTrue(editorWidth >= screenWidth - with(compose.density) { 24.dp.toPx() })
+
+        compose.onNodeWithContentDescription("Toggle Sidebar").performClick()
+
+        compose.onNodeWithText("PROJECT FILES").assertIsDisplayed()
+        assertEquals(editorWidth, compose.onNode(hasSetTextAction()).fetchSemanticsNode().boundsInRoot.width, 1f)
+
+        compose.onRoot().performTouchInput { click(Offset(width - 4f, height / 2f)) }
+
+        compose.onNodeWithText("PROJECT FILES").assertIsNotDisplayed()
+        compose.onNode(hasSetTextAction()).assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h800dp-mdpi")
+    fun compactFileSelectionClosesDrawerIncludingAlreadyActiveFile() {
+        val targets = listOf(second, first).map { ProjectFile(it.name, it.uri, false) }
+        val selections = mutableListOf<ProjectFile>()
+        showConfirmation(
+            listOf(first),
+            pendingFiles = null,
+            projectFiles = targets,
+            onFileClick = selections::add
+        )
+
+        targets.forEach { target ->
+            compose.onNodeWithContentDescription("Toggle Sidebar").performClick()
+            compose.onNodeWithText(target.name).performClick()
+
+            compose.onNodeWithText("PROJECT FILES").assertIsNotDisplayed()
+            compose.onNode(hasSetTextAction()).assertIsDisplayed()
+        }
+
+        assertEquals(targets, selections)
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h800dp-mdpi")
+    fun compactFolderSelectionKeepsDrawerOpenForBrowsing() {
+        val folder = ProjectFile("src", Uri.parse("content://files/src"), true)
+        val expansions = mutableListOf<ProjectFile>()
+        showConfirmation(
+            listOf(first),
+            pendingFiles = null,
+            projectFiles = listOf(folder),
+            onToggleExpand = expansions::add
+        )
+
+        compose.onNodeWithContentDescription("Toggle Sidebar").performClick()
+        compose.onNodeWithText("src").performClick()
+
+        assertEquals(listOf(folder), expansions)
+        compose.onNodeWithText("PROJECT FILES").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h800dp-mdpi")
+    fun compactDrawerDismissesOnBackAndSwipe() {
+        showConfirmation(listOf(first), pendingFiles = null)
+        compose.onNodeWithContentDescription("Toggle Sidebar").performClick()
+        compose.onNodeWithText("PROJECT FILES").assertIsDisplayed()
+
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+
+        compose.onNodeWithText("PROJECT FILES").assertIsNotDisplayed()
+        compose.onNodeWithContentDescription("Toggle Sidebar").performClick()
+        compose.onRoot().performTouchInput {
+            swipe(start = Offset(width * 0.6f, height / 2f), end = Offset(0f, height / 2f))
+        }
+
+        compose.onNodeWithText("PROJECT FILES").assertIsNotDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "w600dp-h800dp-mdpi")
+    fun wideSidebarRemainsInlineAndOpenAfterFileSelection() {
+        val target = ProjectFile(first.name, first.uri, false)
+        val selections = mutableListOf<ProjectFile>()
+        showConfirmation(
+            listOf(first),
+            pendingFiles = null,
+            projectFiles = listOf(target),
+            onFileClick = selections::add
+        )
+
+        compose.onNodeWithText("PROJECT FILES").assertIsDisplayed()
+        val withSidebar = compose.onNode(hasSetTextAction()).fetchSemanticsNode().boundsInRoot.width
+        compose.onNodeWithText(target.name).performClick()
+
+        assertEquals(listOf(target), selections)
+        compose.onNodeWithText("PROJECT FILES").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Toggle Sidebar").performClick()
+
+        compose.onNodeWithText("PROJECT FILES").assertDoesNotExist()
+        assertEquals(
+            withSidebar + with(compose.density) { 280.dp.toPx() },
+            compose.onNode(hasSetTextAction()).fetchSemanticsNode().boundsInRoot.width,
+            1f
+        )
+
+        compose.onNodeWithContentDescription("Toggle Sidebar").performClick()
+        compose.onNodeWithText("PROJECT FILES").assertIsDisplayed()
+    }
+
+    @Test
+    fun sidebarCannotOpenWithoutProject() {
+        showConfirmation(emptyList(), projectName = null, pendingFiles = null)
+
+        compose.onNodeWithContentDescription("Toggle Sidebar").assertIsNotEnabled()
+        compose.onNodeWithText("PROJECT FILES").assertDoesNotExist()
+        compose.onNodeWithText("Open Folder").assertIsEnabled()
     }
 
     @Test
@@ -202,6 +335,7 @@ class MainScreenTest {
         onDelete: (ProjectFile) -> Unit = {}
     ) {
         showConfirmation(files, pendingFiles = null, projectFiles = listOf(target), onDelete = onDelete)
+        compose.onNodeWithContentDescription("Toggle Sidebar").performClick()
         compose.onNodeWithContentDescription("File Actions").performClick()
         compose.onNodeWithText("Delete").performClick()
     }
@@ -289,6 +423,7 @@ class MainScreenTest {
         )
 
         compose.onNodeWithText("Restoring session...").assertExists()
+        compose.onNodeWithContentDescription("Toggle Sidebar").assertIsNotEnabled()
         compose.onNodeWithText("Open Folder").assertIsNotEnabled()
         compose.onNodeWithContentDescription("Save Current File").assertIsNotEnabled()
         compose.onNodeWithText("edited").assertDoesNotExist()
