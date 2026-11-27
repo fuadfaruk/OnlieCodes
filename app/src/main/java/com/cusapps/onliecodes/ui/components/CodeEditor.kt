@@ -8,6 +8,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -33,7 +34,7 @@ fun CodeEditor(
 ) {
     val palette = LocalEditorPalette.current
     val lineCount = content.count { it == '\n' } + 1
-    val gutterChars = lineCount.toString().length
+    val gutterChars = lineCount.toString().length + GUTTER_SEPARATOR.length
     val syntaxTransformation = remember(palette) { CodeSyntaxTransformation(palette) }
     Row(
         modifier = modifier
@@ -48,10 +49,7 @@ fun CodeEditor(
                 .background(palette.selection)
         )
 
-        // the code (see CodeSyntaxTransformation below), so every number shares
-        // the exact line box of its text line. Each number is therefore always
-        // anchored to the head of its line regardless of font type, font size,
-        // text wrapping, or line spacing.
+        // Render numbers in the same text layout so they stay aligned with source lines.
         BasicTextField(
             value = content,
             onValueChange = onContentChange,
@@ -74,7 +72,9 @@ fun CodeEditor(
     }
 }
 
-// Standard monospace advance width: every glyph (digits, spaces) is 0.6em.
+private const val GUTTER_SEPARATOR = "    "
+
+// Approximate monospace advance for wrapped-line indentation.
 private const val MONO_CHAR_ADVANCE_EM = 0.6f
 
 class CodeSyntaxTransformation(
@@ -89,154 +89,89 @@ class CodeSyntaxTransformation(
 
     override fun filter(text: AnnotatedString): TransformedText {
         val raw = text.text
-        val lines = raw.split("\n")
-        val lineCount = lines.size.coerceAtLeast(1)
-        val maxDigits = lineCount.toString().length
+        val lines = raw.split('\n')
+        val maxDigits = lines.size.toString().length
+        val gutterWidth = maxDigits + GUTTER_SEPARATOR.length
 
-        // Original start offset of each line in the raw text.
-        val lineStarts = IntArray(lineCount)
-        var position = 0
-        for (i in lines.indices) {
-            lineStarts[i] = position
-            position += lines[i].length + 1
+        val lineStarts = IntArray(lines.size)
+        for (i in 1 until lines.size) {
+            lineStarts[i] = lineStarts[i - 1] + lines[i - 1].length + 1
         }
-
-        // Width of the gutter text (padding + number + separator) per line.
-        val prefixLen = IntArray(lineCount) { i ->
-            val digits = (i + 1).toString().length
-            maxDigits - digits + digits
-        }
-
-        // Cumulative gutter width before each line, and the transformed offset
-        // at which that line's code content begins.
-        val cumPrefix = IntArray(lineCount)
-        val contentStart = IntArray(lineCount)
-        var running = 0
-        for (i in prefixLen.indices) {
-            cumPrefix[i] = running
-            contentStart[i] = lineStarts[i] + running + prefixLen[i]
-            running += prefixLen[i]
-        }
+        val offsets = LineNumberOffsetMapping(lineStarts, gutterWidth, raw.length)
+        val gutterStyle = SpanStyle(color = palette.gutterNumbers, background = palette.surface)
 
         val annotated = buildAnnotatedString {
             lines.forEachIndexed { index, line ->
-                if (index > 0) append("\n")
+                if (index > 0) append('\n')
 
                 val gutterStart = length
-                val number = (index + 1).toString()
-                append(" ".repeat(maxDigits - number.length))
-                append(number)
-                addStyle(
-                    SpanStyle(color = palette.gutterNumbers, background = palette.surface),
-                    gutterStart, length
-                )
+                append((index + 1).toString().padStart(maxDigits))
+                append(GUTTER_SEPARATOR)
+                addStyle(gutterStyle, gutterStart, length)
                 append(line)
             }
 
-            // Syntax highlighting, translated from raw coordinates into the
-            // gutter-included transformed coordinates.
-            highlight(raw, cumPrefix, lineStarts)
+            highlight(raw, offsets)
         }
 
-        return TransformedText(
-            annotated,
-            LineNumberOffsetMapping(cumPrefix, prefixLen, contentStart, lineStarts, raw.length)
-        )
+        return TransformedText(annotated, offsets)
     }
 
-    private fun AnnotatedString.Builder.highlight(
-        raw: String,
-        cumPrefix: IntArray,
-        lineStarts: IntArray
-    ) {
-        fun lineIndex(offset: Int): Int {
-            var lo = 0
-            var hi = lineStarts.size - 1
-            var result = 0
-            while (lo <= hi) {
-                val mid = (lo + hi) ushr 1
-                if (lineStarts[mid] <= offset) {
-                    result = mid
-                    lo = mid + 1
-                } else {
-                    hi = mid - 1
+    private fun AnnotatedString.Builder.highlight(raw: String, offsets: OffsetMapping) {
+        fun highlightMatches(pattern: Pattern, color: Color) {
+            val style = SpanStyle(color = color)
+            val matcher = pattern.matcher(raw)
+            while (matcher.find()) {
+                var start = matcher.start()
+                val end = matcher.end()
+                // Split multiline matches so syntax styles never span a gutter.
+                for (offset in start..end) {
+                    if (offset < end && raw[offset] != '\n') continue
+                    if (start < offset) {
+                        val transformedStart = offsets.originalToTransformed(start)
+                        addStyle(style, transformedStart, transformedStart + (offset - start))
+                    }
+                    start = offset + 1
                 }
             }
-            return result
         }
 
-        fun startOffset(s: Int): Int = s + cumPrefix[lineIndex(s)]
-
-        fun endOffset(e: Int): Int =
-            if (e <= 0) 0 else e + cumPrefix[lineIndex(e - 1)]
-
-        val numMatcher = NUMBERS.matcher(raw)
-        while (numMatcher.find()) {
-            addStyle(SpanStyle(color = palette.number), startOffset(numMatcher.start()), endOffset(numMatcher.end()))
-        }
-        val keywordMatcher = KEYWORDS.matcher(raw)
-        while (keywordMatcher.find()) {
-            addStyle(SpanStyle(color = palette.keyword), startOffset(keywordMatcher.start()), endOffset(keywordMatcher.end()))
-        }
-        val stringMatcher = STRINGS.matcher(raw)
-        while (stringMatcher.find()) {
-            addStyle(SpanStyle(color = palette.string), startOffset(stringMatcher.start()), endOffset(stringMatcher.end()))
-        }
-        val commentMatcher = COMMENTS.matcher(raw)
-        while (commentMatcher.find()) {
-            addStyle(SpanStyle(color = palette.comment), startOffset(commentMatcher.start()), endOffset(commentMatcher.end()))
-        }
+        highlightMatches(NUMBERS, palette.number)
+        highlightMatches(KEYWORDS, palette.keyword)
+        highlightMatches(STRINGS, palette.string)
+        highlightMatches(COMMENTS, palette.comment)
     }
 }
 
 private class LineNumberOffsetMapping(
-    private val cumPrefix: IntArray,
-    private val prefixLen: IntArray,
-    private val contentStart: IntArray,
     private val lineStarts: IntArray,
+    private val gutterWidth: Int,
     private val rawLength: Int
 ) : OffsetMapping {
 
-    private fun lineIndex(offset: Int): Int {
-        var lo = 0
-        var hi = lineStarts.size - 1
-        var result = 0
+    // Transformed line starts include all preceding gutters; source line starts do not.
+    private fun lineIndex(offset: Int, gutterChars: Int): Int {
+        var lo = 1
+        var hi = lineStarts.lastIndex
         while (lo <= hi) {
             val mid = (lo + hi) ushr 1
-            if (lineStarts[mid] <= offset) {
-                result = mid
+            if (lineStarts[mid] + mid * gutterChars <= offset) {
                 lo = mid + 1
             } else {
                 hi = mid - 1
             }
         }
-        return result
+        return hi
     }
 
     override fun originalToTransformed(offset: Int): Int {
-        val o = offset.coerceIn(0, rawLength)
-        val index = lineIndex(o)
-        return o + cumPrefix[index] + prefixLen[index]
+        val original = offset.coerceIn(0, rawLength)
+        val line = lineIndex(original, gutterChars = 0)
+        return original + (line + 1) * gutterWidth
     }
 
     override fun transformedToOriginal(offset: Int): Int {
-        var lo = 0
-        var hi = lineStarts.size - 1
-        var result = 0
-        while (lo <= hi) {
-            val mid = (lo + hi) ushr 1
-            if (lineStarts[mid] + cumPrefix[mid] <= offset) {
-                result = mid
-                lo = mid + 1
-            } else {
-                hi = mid - 1
-            }
-        }
-        val original = if (offset < contentStart[result]) {
-            lineStarts[result]
-        } else {
-            offset - cumPrefix[result] - prefixLen[result]
-        }
-        return original.coerceIn(0, rawLength)
+        val line = lineIndex(offset, gutterChars = gutterWidth)
+        return (offset - (line + 1) * gutterWidth).coerceIn(lineStarts[line], rawLength)
     }
 }
