@@ -1,23 +1,31 @@
 package com.cusapps.onliecodes.ui.components
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cusapps.onliecodes.model.OpenFile
 import com.cusapps.onliecodes.ui.theme.LocalEditorPalette
+import kotlinx.coroutines.CompletableDeferred
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun FileTabs(
     openFiles: List<OpenFile>,
@@ -28,6 +36,22 @@ fun FileTabs(
     canCloseTabs: Boolean = true
 ) {
     val palette = LocalEditorPalette.current
+    val activeUri = activeFile?.uri
+    val activeTabRequester = remember(activeUri) { BringIntoViewRequester() }
+    val activeTabPlaced = remember(activeUri) { CompletableDeferred<Unit>() }
+    val revealActiveTab = remember(activeUri) {
+        Modifier
+            .bringIntoViewRequester(activeTabRequester)
+            .onGloballyPositioned { activeTabPlaced.complete(Unit) }
+    }
+    LaunchedEffect(activeUri) {
+        if (activeUri != null) {
+            // Newly opened tabs have no bounds until their first layout.
+            activeTabPlaced.await()
+            activeTabRequester.bringIntoView()
+        }
+    }
+
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -37,10 +61,11 @@ fun FileTabs(
         verticalAlignment = Alignment.CenterVertically
     ) {
         openFiles.forEach { openFile ->
-            val isActive = openFile.uri == activeFile?.uri
+            val isActive = openFile.uri == activeUri
             Row(
                 modifier = Modifier
                     .fillMaxHeight()
+                    .then(if (isActive) revealActiveTab else Modifier)
                     .background(if (isActive) palette.surface else Color.Transparent)
                     .clickable { onTabSelect(openFile) }
                     .padding(horizontal = 16.dp, vertical = 8.dp),
