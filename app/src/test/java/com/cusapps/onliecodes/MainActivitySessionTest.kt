@@ -99,7 +99,7 @@ class MainActivitySessionTest {
     @Test
     fun startupRestoresOrderedNestedTabsActiveFileAndUnsavedDraftsWithoutWritingOriginals() = runTest(mainDispatcher) {
         val first = file("first.kt", "first original")
-        val nested = file("nested/second.kt", "second original")
+        val nested = file("nested/second.kt", "second original").copy(parentPath = "nested")
         val third = file("third.kt", "third original")
         val saved = snapshot(listOf(nested, first, third), first.uri)
         sessions.write(saved)
@@ -291,7 +291,7 @@ class MainActivitySessionTest {
 
     @Test
     fun renamingModifiedNestedFileMigratesTabDraftAndSessionAndSavesToNewUri() = runTest(mainDispatcher) {
-        val original = file("nested/original.kt", "original contents")
+        val original = file("nested/original.kt", "original contents").copy(parentPath = "nested")
         val other = file("other.kt", "other contents")
         sessions.write(snapshot(listOf(original, other), original.uri))
         drafts.write(original.uri, "unsaved draft")
@@ -302,10 +302,10 @@ class MainActivitySessionTest {
         renameFile(initial, ProjectFile(original.name, original.uri, false), "renamed.kt")
 
         assertEquals(listOf(renamedUri, other.uri), current.openFiles.map { it.uri })
-        assertEquals(OpenFile(renamedUri, "renamed.kt", "unsaved draft", original.content), current.activeFile)
+        assertEquals(original.copy(uri = renamedUri, name = "renamed.kt", content = "unsaved draft"), current.activeFile)
         assertNull(drafts.read(original.uri))
         assertEquals("unsaved draft", drafts.read(renamedUri))
-        assertEquals(listOf(SessionTab(renamedUri, "renamed.kt"), SessionTab(other.uri, other.name)), sessions.read()?.tabs)
+        assertEquals(listOf(SessionTab(renamedUri, "renamed.kt", "nested"), SessionTab(other.uri, other.name)), sessions.read()?.tabs)
         assertEquals(renamedUri, sessions.read()?.activeFileUri)
         assertFalse(File(project, "nested/original.kt").exists())
         assertEquals(original.content, File(project, "nested/renamed.kt").readText())
@@ -465,7 +465,7 @@ class MainActivitySessionTest {
     }
 
     private fun snapshot(files: List<OpenFile>, activeUri: Uri?) = SavedSession(
-        treeUri, files.map { SessionTab(it.uri, it.name) }, activeUri
+        treeUri, files.map { SessionTab(it.uri, it.name, it.parentPath) }, activeUri
     )
 
     private suspend fun startActivity(): ActivityController<MainActivity> {

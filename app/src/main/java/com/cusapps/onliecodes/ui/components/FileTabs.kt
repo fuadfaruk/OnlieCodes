@@ -37,6 +37,7 @@ fun FileTabs(
 ) {
     val palette = LocalEditorPalette.current
     val activeUri = activeFile?.uri
+    val tabsByName = openFiles.groupBy { it.name }
     val activeTabRequester = remember(activeUri) { BringIntoViewRequester() }
     val activeTabPlaced = remember(activeUri) { CompletableDeferred<Unit>() }
     val revealActiveTab = remember(activeUri) {
@@ -62,6 +63,21 @@ fun FileTabs(
     ) {
         openFiles.forEach { openFile ->
             val isActive = openFile.uri == activeUri
+            val sameName = tabsByName.getValue(openFile.name)
+            val label = if (sameName.size == 1) {
+                openFile.name
+            } else {
+                val path = openFile.parentPath?.let { "${it.ifEmpty { "." }}/${openFile.name}" }
+                if (path == null || sameName.count { it.parentPath == openFile.parentPath } > 1) {
+                    // Older sessions may not have saved the folder path.
+                    val id = openFile.uri.lastPathSegment?.takeIf { segment ->
+                        sameName.count { it.uri.lastPathSegment == segment } == 1
+                    } ?: openFile.uri.toString()
+                    "${path ?: openFile.name} ($id)"
+                } else {
+                    path
+                }
+            }
             Row(
                 modifier = Modifier
                     .fillMaxHeight()
@@ -72,7 +88,7 @@ fun FileTabs(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = openFile.name + (if (openFile.isModified) " *" else ""),
+                    text = label + (if (openFile.isModified) " *" else ""),
                     color = if (isActive) MaterialTheme.colorScheme.primary else palette.muted,
                     fontSize = 14.sp,
                     fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal

@@ -90,6 +90,7 @@ fun MainScreen(
         val sidebar: @Composable () -> Unit = {
             FileTree(
                 projectFiles = projectFiles,
+                activeFileUri = activeFile?.uri,
                 onFileClick = { file ->
                     onFileClick(file)
                     if (isCompact) scope.launch { drawerState.close() }

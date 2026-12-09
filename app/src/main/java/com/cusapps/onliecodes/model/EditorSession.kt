@@ -35,8 +35,13 @@ class EditorSession(
         get() = pendingAction?.let { modifiedFilesFor(it) }
 
     fun openFile(file: OpenFile) {
-        if (openFiles.none { it.uri == file.uri }) {
+        val existing = openFiles.find { it.uri == file.uri }
+        if (existing == null) {
             updateFiles(openFiles + file, file.uri)
+        } else if (file.parentPath != null && file.parentPath != existing.parentPath) {
+            updateFiles(openFiles.map {
+                if (it.uri == file.uri) it.copy(parentPath = file.parentPath) else it
+            }, file.uri)
         } else {
             selectFile(file.uri)
         }

@@ -6,12 +6,15 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cusapps.onliecodes.model.ProjectFile
@@ -20,6 +23,7 @@ import com.cusapps.onliecodes.ui.theme.LocalEditorPalette
 @Composable
 fun FileTree(
     projectFiles: List<ProjectFile>,
+    activeFileUri: Uri?,
     onFileClick: (ProjectFile) -> Unit,
     onToggleExpand: (ProjectFile) -> Unit,
     onCreateFile: (ProjectFile?) -> Unit,      // Passes parent folder, or null for root
@@ -69,6 +73,7 @@ fun FileTree(
                 FileTreeItem(
                     file = item,
                     depth = depth,
+                    isActive = !item.isDirectory && item.uri == activeFileUri,
                     onItemClick = {
                         if (item.isDirectory) {
                             onToggleExpand(item)
@@ -90,6 +95,7 @@ fun FileTree(
 fun FileTreeItem(
     file: ProjectFile,
     depth: Int,
+    isActive: Boolean,
     onItemClick: () -> Unit,
     onCreateFile: () -> Unit,
     onCreateFolder: () -> Unit,
@@ -98,11 +104,17 @@ fun FileTreeItem(
 ) {
     var showMenu by remember { mutableStateOf(false) }
     val palette = LocalEditorPalette.current
+    val onSelect = if (file.isDirectory) {
+        Modifier.clickable(onClick = onItemClick)
+    } else {
+        Modifier.selectable(selected = isActive, onClick = onItemClick)
+    }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onItemClick() }
+            .background(if (isActive) palette.selection else Color.Transparent)
+            .then(onSelect)
             .padding(start = (depth * 16 + 8).dp, top = 6.dp, bottom = 6.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -121,6 +133,7 @@ fun FileTreeItem(
             text = file.name,
             color = palette.text,
             fontSize = 14.sp,
+            fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal,
             modifier = Modifier.weight(1f)
         )
 

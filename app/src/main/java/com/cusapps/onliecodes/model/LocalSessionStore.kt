@@ -37,7 +37,11 @@ class LocalSessionStore(
                 projectUri = if (json.isNull("projectUri")) null else Uri.parse(json.getString("projectUri")),
                 tabs = (0 until tabs.length()).map { index ->
                     val tab = tabs.getJSONObject(index)
-                    SessionTab(Uri.parse(tab.getString("uri")), tab.getString("name"))
+                    SessionTab(
+                        Uri.parse(tab.getString("uri")),
+                        tab.getString("name"),
+                        if (tab.isNull("parentPath")) null else tab.getString("parentPath")
+                    )
                 }.distinctBy { it.uri },
                 activeFileUri = if (json.isNull("activeFileUri")) null else Uri.parse(json.getString("activeFileUri"))
             )
@@ -58,7 +62,12 @@ class LocalSessionStore(
                     .put("activeFileUri", session.activeFileUri?.toString() ?: JSONObject.NULL)
                     .put("tabs", JSONArray().apply {
                         session.tabs.forEach { tab ->
-                            put(JSONObject().put("uri", tab.uri.toString()).put("name", tab.name))
+                            put(
+                                JSONObject()
+                                    .put("uri", tab.uri.toString())
+                                    .put("name", tab.name)
+                                    .put("parentPath", tab.parentPath)
+                            )
                         }
                     })
                 val temporary = File("${file.path}.new")

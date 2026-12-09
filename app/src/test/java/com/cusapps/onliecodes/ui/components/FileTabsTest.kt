@@ -6,9 +6,11 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import com.cusapps.onliecodes.model.EditorSession
 import com.cusapps.onliecodes.model.OpenFile
 import com.cusapps.onliecodes.ui.theme.OnlieCodesTheme
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -47,5 +49,54 @@ class FileTabsTest {
 
         compose.runOnIdle { editor.openFile(first) }
         firstTab.assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "w800dp-h800dp-mdpi")
+    fun duplicateNamesShowTheirFolderPathsUntilTheCollisionIsGone() {
+        val first = OpenFile(Uri.parse("content://files/1"), "Shared.kt", "", parentPath = "main/src")
+        val second = OpenFile(Uri.parse("content://files/2"), "Shared.kt", "edited", "", parentPath = "test/src")
+        val editor = EditorSession(writeFile = {}, switchProject = {})
+        editor.openFile(first)
+        compose.setContent {
+            OnlieCodesTheme {
+                FileTabs(editor.openFiles, editor.activeFile, onTabSelect = { editor.selectFile(it.uri) }, onTabClose = {})
+            }
+        }
+
+        compose.onNodeWithText("Shared.kt").assertIsDisplayed()
+        compose.runOnIdle { editor.openFile(second) }
+
+        compose.onNodeWithText("main/src/Shared.kt").assertIsDisplayed().performClick()
+        compose.onNodeWithText("test/src/Shared.kt *").assertIsDisplayed()
+        compose.runOnIdle {
+            assertEquals(first.uri, editor.activeFile?.uri)
+            editor.requestCloseTab(first.uri)
+        }
+
+        compose.onNodeWithText("Shared.kt *").assertIsDisplayed()
+        compose.onNodeWithText("test/src/Shared.kt *").assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "w800dp-h800dp-mdpi")
+    fun tabsFromOlderSessionsUseDocumentIdsUntilTheirFoldersAreKnown() {
+        val root = OpenFile(Uri.parse("content://files/1"), "Shared.kt", "", parentPath = "")
+        val restored = OpenFile(Uri.parse("content://files/2"), "Shared.kt", "edited", "original")
+        val editor = EditorSession(writeFile = {}, switchProject = {})
+        editor.restoreFiles(listOf(root, restored), root.uri)
+        compose.setContent {
+            OnlieCodesTheme {
+                FileTabs(editor.openFiles, editor.activeFile, onTabSelect = {}, onTabClose = {})
+            }
+        }
+
+        compose.onNodeWithText("./Shared.kt").assertIsDisplayed()
+        compose.onNodeWithText("Shared.kt (2) *").assertIsDisplayed()
+
+        compose.runOnIdle { editor.openFile(restored.copy(content = "original", parentPath = "src")) }
+
+        compose.onNodeWithText("src/Shared.kt *").assertIsDisplayed()
+        compose.onNodeWithText("Shared.kt (2) *").assertDoesNotExist()
     }
 }

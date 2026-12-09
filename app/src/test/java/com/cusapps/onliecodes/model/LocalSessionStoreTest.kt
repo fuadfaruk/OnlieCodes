@@ -47,13 +47,14 @@ class LocalSessionStoreTest {
                 second.uri,
                 "caf\u00e9 \u6f22\u5b57 \uD840\uDC00 \"quoted\".kt",
                 "private unsaved buffer sentinel",
-                savedContent = "original file baseline sentinel"
+                savedContent = "original file baseline sentinel",
+                parentPath = "src/main folder"
             ),
-            OpenFile(first.uri, "", "")
+            OpenFile(first.uri, "", "", parentPath = "")
         )
         val expected = SavedSession(
             project,
-            files.map { SessionTab(it.uri, it.name) },
+            files.map { SessionTab(it.uri, it.name, it.parentPath) },
             second.uri
         )
 
@@ -68,7 +69,7 @@ class LocalSessionStoreTest {
         val tabs = json.getJSONArray("tabs")
         assertEquals(files.size, tabs.length())
         for (index in files.indices) {
-            assertEquals(setOf("uri", "name"), tabs.getJSONObject(index).keys().asSequence().toSet())
+            assertEquals(setOf("uri", "name", "parentPath"), tabs.getJSONObject(index).keys().asSequence().toSet())
         }
         assertFalse(text.contains(files.first().content))
         assertFalse(text.contains(files.first().savedContent!!))

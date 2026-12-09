@@ -147,7 +147,7 @@ class MainActivity : ComponentActivity() {
 
     private fun persistSession(force: Boolean = false) {
         if (isRestoringSession) return
-        val tabs = editor.openFiles.mapTo(mutableListOf()) { SessionTab(it.uri, it.name) }
+        val tabs = editor.openFiles.mapTo(mutableListOf()) { SessionTab(it.uri, it.name, it.parentPath) }
         // Keep unreadable entries indexed so temporary access failures do not orphan drafts.
         val previousTabs = lastSession?.tabs.orEmpty()
         for ((index, tab) in unrestoredTabs) {
@@ -362,7 +362,8 @@ class MainActivity : ComponentActivity() {
 
     private fun buildTree(
         directory: DocumentFile,
-        expandedMap: Map<Uri, Boolean>
+        expandedMap: Map<Uri, Boolean>,
+        parentPath: String = ""
     ): List<ProjectFile> {
         val list = mutableListOf<ProjectFile>()
         val files = directory.listFiles()
@@ -370,13 +371,9 @@ class MainActivity : ComponentActivity() {
             val name = f.name ?: continue
             val uri = f.uri
             val isDir = f.isDirectory
-            if (isDir) {
-                val isExpanded = expandedMap[uri] ?: false
-                val children = if (isExpanded) buildTree(f, expandedMap) else emptyList()
-                list.add(ProjectFile(name, uri, isDirectory = true, children = children, isExpanded = isExpanded))
-            } else {
-                list.add(ProjectFile(name, uri, isDirectory = false))
-            }
+            val isExpanded = isDir && expandedMap[uri] == true
+            val item = ProjectFile(name, uri, isDir, isExpanded = isExpanded, parentPath = parentPath)
+            list.add(if (isExpanded) item.copy(children = buildTree(f, expandedMap, item.relativePath)) else item)
         }
         // Sort folders first, then files, both alphabetically
         return list.sortedWith(compareBy({ !it.isDirectory }, { it.name.lowercase() }))
@@ -391,7 +388,7 @@ class MainActivity : ComponentActivity() {
                     if (nextExpanded) {
                         val doc = DocumentFile.fromTreeUri(this, f.uri)
                         if (doc != null) {
-                            nextChildren = buildTree(doc, emptyMap())
+                            nextChildren = buildTree(doc, emptyMap(), f.relativePath)
                         }
                     }
                     f.copy(isExpanded = nextExpanded, children = nextChildren)
@@ -409,13 +406,13 @@ class MainActivity : ComponentActivity() {
         if (isRestoringSession) return
         val existing = editor.openFiles.find { it.uri == file.uri }
         if (existing != null) {
-            editor.selectFile(existing.uri)
+            editor.openFile(existing.copy(parentPath = file.parentPath))
             return
         }
         val generation = projectGeneration
         lifecycleScope.launch {
             try {
-                val restored = loadFile(SessionTab(file.uri, file.name), generation)
+                val restored = loadFile(SessionTab(file.uri, file.name, file.parentPath), generation)
                 if (generation != projectGeneration) return@launch
                 unrestoredTabs = unrestoredTabs.filterNot { it.value.uri == file.uri }
                 editor.openFile(restored)
@@ -442,7 +439,7 @@ class MainActivity : ComponentActivity() {
                 val stream = contentResolver.openInputStream(tab.uri)
                     ?: throw IOException("The document provider did not open a read stream.")
                 val text = stream.bufferedReader().use { it.readText() }
-                OpenFile(tab.uri, tab.name, text)
+                OpenFile(tab.uri, tab.name, text, parentPath = tab.parentPath)
             }
         } catch (e: CancellationException) {
             throw e
@@ -451,7 +448,7 @@ class MainActivity : ComponentActivity() {
             if (generation == projectGeneration) {
                 editor.reportError("The original file '${tab.name}' is unavailable. Its local draft was restored; check file access before saving.")
             }
-            return OpenFile(tab.uri, tab.name, draft, savedContent = null)
+            return OpenFile(tab.uri, tab.name, draft, savedContent = null, parentPath = tab.parentPath)
         }
         return try {
             draftStore.restore(original)
@@ -532,7 +529,7 @@ class MainActivity : ComponentActivity() {
                 if (generation == projectGeneration) {
                     unrestoredTabs = unrestoredTabs.map {
                         if (it.value.uri == file.uri) {
-                            IndexedValue(it.index, SessionTab(newUri, newName))
+                            IndexedValue(it.index, it.value.copy(uri = newUri, name = newName))
                         } else {
                             it
                         }

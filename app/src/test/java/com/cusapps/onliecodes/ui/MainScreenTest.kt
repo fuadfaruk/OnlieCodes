@@ -6,13 +6,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -31,6 +35,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -60,13 +65,14 @@ class MainScreenTest {
         onToggleExpand: (ProjectFile) -> Unit = {}
     ) {
         displayedError = errorMessage
+        var selectedFile by mutableStateOf(files.firstOrNull())
         compose.setContent {
             OnlieCodesTheme {
                 MainScreen(
                     projectName = projectName,
                     projectFiles = projectFiles,
                     openFiles = files,
-                    activeFile = files.firstOrNull(),
+                    activeFile = selectedFile,
                     projectMissing = false,
                     filesPendingSave = pendingFiles,
                     isSaving = isSaving,
@@ -78,7 +84,7 @@ class MainScreenTest {
                     onProjectMissingDismissed = {},
                     onFileClick = onFileClick,
                     onToggleExpand = onToggleExpand,
-                    onTabSelect = {},
+                    onTabSelect = { selectedFile = it },
                     onTabClose = {},
                     onContentChange = {},
                     onSaveClick = {},
@@ -208,6 +214,32 @@ class MainScreenTest {
 
         compose.onNodeWithContentDescription("Toggle Sidebar").performClick()
         compose.onNodeWithText("PROJECT FILES").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "w800dp-h800dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun onlyTheActiveFilesTreeRowIsSelectedWhenNamesMatch() {
+        val folders = listOf("main", "test")
+        val files = folders.map { OpenFile(Uri.parse("content://files/$it-document"), "Shared.kt", "", parentPath = it) }
+        val tree = folders.zip(files) { folder, file ->
+            ProjectFile(
+                folder, Uri.parse("content://files/$folder"), true,
+                children = listOf(ProjectFile(file.name, file.uri, false, parentPath = folder)),
+                isExpanded = true
+            )
+        }
+        showConfirmation(files, pendingFiles = null, projectFiles = tree)
+
+        val rows = compose.onAllNodesWithText("Shared.kt")
+        rows.assertCountEquals(2)
+        rows[0].assertIsSelected()
+        rows[1].assertIsNotSelected()
+
+        compose.onNodeWithText("test/Shared.kt").assertIsDisplayed().performClick()
+
+        rows[0].assertIsNotSelected()
+        rows[1].assertIsSelected()
     }
 
     @Test
