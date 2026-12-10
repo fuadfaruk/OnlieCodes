@@ -12,7 +12,7 @@ OnlieCodes (shown as **Onlie Codes** on Android) is a native Android code and te
 - Session recovery restores open tabs in order, the active file, and local drafts when the app restarts.
 - A monospace editor with line numbers, soft wrapping, and vertical scrolling. (Still working on it)
 - Basic regex-based highlighting for common keywords, numbers, quoted strings, and C-style comments.
-- Light and dark themes through **Settings**, with the theme preference and last project folder remembered between launches.
+- Light and dark themes through **Settings**, with the theme preference and last project folder remembered between launches. (More customization is coming)
 
 ## Requirements
 
