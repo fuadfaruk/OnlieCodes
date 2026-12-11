@@ -6,6 +6,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -14,7 +16,11 @@ import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -22,8 +28,10 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import com.cusapps.onliecodes.model.OpenFile
 import com.cusapps.onliecodes.model.ProjectFile
@@ -101,6 +109,62 @@ class MainScreenTest {
                     isRestoringSession = isRestoringSession
                 )
             }
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h800dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun longProjectTitleStaysOnOneLineWithSaveVisibleAndCanBeRevealed() {
+        val projectName = "A long project name that cannot fit beside the toolbar actions"
+        showConfirmation(listOf(first), projectName = projectName, pendingFiles = null)
+
+        assertSingleLineEllipsis(compose.onNodeWithText(projectName))
+        compose.onNodeWithContentDescription("Save Current File").assertIsDisplayed().assertIsEnabled()
+        compose.onNodeWithContentDescription("Options").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Show Project Name").performClick()
+
+        val fullName = compose.onNode(hasText(projectName) and hasAnyAncestor(isDialog()))
+        fullName.assertIsDisplayed()
+        compose.onNodeWithText("Close").performClick()
+        fullName.assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h800dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun longTreeFilenameStaysOnOneLineAndItsMenuRevealsTheFullPath() {
+        val file = ProjectFile(
+            "LongFileNameForTestingTheProjectDrawerWithNoSpaces.kt",
+            Uri.parse("content://files/long-file"),
+            isDirectory = false,
+            parentPath = "source"
+        )
+        val folder = ProjectFile(
+            "source", Uri.parse("content://files/source"), true,
+            children = listOf(file), isExpanded = true
+        )
+        showConfirmation(emptyList(), pendingFiles = null, projectFiles = listOf(folder))
+        compose.onNodeWithContentDescription("Toggle Sidebar").performClick()
+
+        assertSingleLineEllipsis(compose.onNodeWithText(file.name, useUnmergedTree = true))
+        compose.onNode(hasContentDescription("File Actions") and hasAnyAncestor(hasText(file.name)))
+            .assertIsDisplayed().performClick()
+        compose.onNodeWithText("Show Full Path").performClick()
+
+        compose.onNodeWithText(file.relativePath).assertIsDisplayed()
+        compose.onNodeWithText("Close").performClick()
+        compose.onNodeWithText(file.relativePath).assertDoesNotExist()
+        compose.onNodeWithText(file.name).assertIsDisplayed()
+    }
+
+    private fun assertSingleLineEllipsis(node: SemanticsNodeInteraction) {
+        node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { getLayout ->
+            val layouts = mutableListOf<TextLayoutResult>()
+            assertTrue(getLayout(layouts))
+            val layout = layouts.single()
+            assertEquals(1, layout.lineCount)
+            assertTrue(layout.isLineEllipsized(0))
         }
     }
 

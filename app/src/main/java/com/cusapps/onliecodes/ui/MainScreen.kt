@@ -4,12 +4,14 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.CreateNewFolder
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
@@ -17,6 +19,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.cusapps.onliecodes.model.OpenFile
 import com.cusapps.onliecodes.model.ProjectFile
@@ -65,6 +68,7 @@ fun MainScreen(
     val scope = rememberCoroutineScope()
     var showOptionsMenu by remember { mutableStateOf(false) }
     var showSettingsDialog by remember { mutableStateOf(false) }
+    var revealedLabel by remember(projectName) { mutableStateOf<Pair<String, String>?>(null) }
     
     // Dialog States
     var showCreateFileDialog by remember { mutableStateOf(false) }
@@ -114,6 +118,9 @@ fun MainScreen(
                     dialogTargetFile = target
                     dialogInputText = target.name
                     showRenameDialog = true
+                },
+                onShowPath = { target ->
+                    revealedLabel = "Project-Relative Path" to target.relativePath
                 }
             )
         }
@@ -137,7 +144,13 @@ fun MainScreen(
             Scaffold(
                 topBar = {
                     TopAppBar(
-                        title = { Text(projectName ?: "Onlie Codes") },
+                        title = {
+                            Text(
+                                text = projectName ?: "Onlie Codes",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
                         navigationIcon = {
                             IconButton(
                                 enabled = sidebarAvailable,
@@ -192,6 +205,16 @@ fun MainScreen(
                                             onInitializeProjectClick()
                                         }
                                     )
+                                    if (projectName != null) {
+                                        DropdownMenuItem(
+                                            text = { Text("Show Project Name") },
+                                            leadingIcon = { Icon(Icons.Default.Info, contentDescription = null) },
+                                            onClick = {
+                                                showOptionsMenu = false
+                                                revealedLabel = "Project Name" to projectName
+                                            }
+                                        )
+                                    }
                                     DropdownMenuItem(
                                         text = { Text("Settings") },
                                         leadingIcon = { Icon(Icons.Default.Settings, contentDescription = null) },
@@ -267,6 +290,23 @@ fun MainScreen(
                 }
             }
         }
+    }
+
+    revealedLabel?.let { (title, value) ->
+        AlertDialog(
+            onDismissRequest = { revealedLabel = null },
+            title = { Text(title) },
+            text = {
+                SelectionContainer(
+                    modifier = Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState())
+                ) {
+                    Text(value)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { revealedLabel = null }) { Text("Close") }
+            }
+        )
     }
 
     if (filesPendingSave != null) {

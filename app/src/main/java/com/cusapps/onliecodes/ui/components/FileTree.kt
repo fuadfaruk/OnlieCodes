@@ -15,6 +15,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cusapps.onliecodes.model.ProjectFile
@@ -30,6 +31,7 @@ fun FileTree(
     onCreateFolder: (ProjectFile?) -> Unit,    // Passes parent folder, or null for root
     onDeleteFile: (ProjectFile) -> Unit,
     onRenameFile: (ProjectFile) -> Unit,
+    onShowPath: (ProjectFile) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalEditorPalette.current
@@ -84,7 +86,8 @@ fun FileTree(
                     onCreateFile = { onCreateFile(item) },
                     onCreateFolder = { onCreateFolder(item) },
                     onDelete = { onDeleteFile(item) },
-                    onRename = { onRenameFile(item) }
+                    onRename = { onRenameFile(item) },
+                    onShowPath = { onShowPath(item) }
                 )
             }
         }
@@ -100,7 +103,8 @@ fun FileTreeItem(
     onCreateFile: () -> Unit,
     onCreateFolder: () -> Unit,
     onDelete: () -> Unit,
-    onRename: () -> Unit
+    onRename: () -> Unit,
+    onShowPath: () -> Unit
 ) {
     var showMenu by remember { mutableStateOf(false) }
     val palette = LocalEditorPalette.current
@@ -134,6 +138,8 @@ fun FileTreeItem(
             color = palette.text,
             fontSize = 14.sp,
             fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
 
@@ -167,6 +173,14 @@ fun FileTreeItem(
                         }
                     )
                 }
+                DropdownMenuItem(
+                    text = { Text("Show Full Path") },
+                    leadingIcon = { Icon(Icons.Default.Info, contentDescription = null) },
+                    onClick = {
+                        showMenu = false
+                        onShowPath()
+                    }
+                )
                 DropdownMenuItem(
                     text = { Text("Rename") },
                     leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
