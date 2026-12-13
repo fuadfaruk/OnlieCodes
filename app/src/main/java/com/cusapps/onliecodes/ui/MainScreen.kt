@@ -392,12 +392,13 @@ fun MainScreen(
                 )
             },
             confirmButton = {
-                Button(onClick = {
-                    if (dialogInputText.isNotBlank()) {
+                Button(
+                    onClick = {
                         onCreateFile(dialogTargetFile, dialogInputText)
                         showCreateFileDialog = false
-                    }
-                }) { Text("Create") }
+                    },
+                    enabled = dialogInputText.isNotBlank()
+                ) { Text("Create") }
             },
             dismissButton = {
                 TextButton(onClick = { showCreateFileDialog = false }) { Text("Cancel") }
@@ -419,12 +420,13 @@ fun MainScreen(
                 )
             },
             confirmButton = {
-                Button(onClick = {
-                    if (dialogInputText.isNotBlank()) {
+                Button(
+                    onClick = {
                         onCreateFolder(dialogTargetFile, dialogInputText)
                         showCreateFolderDialog = false
-                    }
-                }) { Text("Create") }
+                    },
+                    enabled = dialogInputText.isNotBlank()
+                ) { Text("Create") }
             },
             dismissButton = {
                 TextButton(onClick = { showCreateFolderDialog = false }) { Text("Cancel") }
@@ -446,13 +448,16 @@ fun MainScreen(
                 )
             },
             confirmButton = {
-                Button(onClick = {
-                    val target = dialogTargetFile
-                    if (target != null && dialogInputText.isNotBlank()) {
-                        onRenameFile(target, dialogInputText)
-                        showRenameDialog = false
-                    }
-                }) { Text("Rename") }
+                Button(
+                    onClick = {
+                        val target = dialogTargetFile
+                        if (target != null) {
+                            onRenameFile(target, dialogInputText)
+                            showRenameDialog = false
+                        }
+                    },
+                    enabled = dialogTargetFile != null && dialogInputText.isNotBlank()
+                ) { Text("Rename") }
             },
             dismissButton = {
                 TextButton(onClick = { showRenameDialog = false }) { Text("Cancel") }
