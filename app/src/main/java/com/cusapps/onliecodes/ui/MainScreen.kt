@@ -272,7 +272,8 @@ fun MainScreen(
                                 CodeEditor(
                                     content = activeFile.content,
                                     onContentChange = onContentChange,
-                                    modifier = Modifier.fillMaxSize()
+                                    modifier = Modifier.fillMaxSize(),
+                                    documentKey = activeFile.uri
                                 )
                             }
                         } else {

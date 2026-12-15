@@ -10,7 +10,8 @@ OnlieCodes (shown as **Onlie Codes** on Android) is a native Android code and te
 - Save / Discard / Cancel confirmation before closing a modified tab or switching projects, with Save All for multiple modified files.
 - Automatic local drafts after a one-second typing pause, recovered when a file is reopened without overwriting its original.
 - Session recovery restores open tabs in order, the active file, and local drafts when the app restarts.
-- A monospace editor with line numbers, soft wrapping, and vertical scrolling. (Still working on it)
+- A monospace editor with line numbers, soft wrapping, and vertical scrolling.
+- In-file find and replace with match count and case sensitivity, go-to-line, and an app-provided toolbar for indent/outdent, cursor navigation, and line start/end.
 - Basic regex-based highlighting for common keywords, numbers, quoted strings, and C-style comments.
 - Light and dark themes through **Settings**, with the theme preference and last project folder remembered between launches. (More customization is coming)
 

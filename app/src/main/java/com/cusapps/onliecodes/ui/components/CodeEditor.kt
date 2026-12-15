@@ -1,21 +1,48 @@
 package com.cusapps.onliecodes.ui.components
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.FindReplace
+import androidx.compose.material.icons.filled.FormatIndentDecrease
+import androidx.compose.material.icons.filled.FormatIndentIncrease
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.LastPage
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextIndent
@@ -30,47 +57,610 @@ import java.util.regex.Pattern
 fun CodeEditor(
     content: String,
     onContentChange: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    documentKey: Any? = null
 ) {
     val palette = LocalEditorPalette.current
-    val lineCount = content.count { it == '\n' } + 1
+    var value by remember(documentKey) { mutableStateOf(TextFieldValue(content)) }
+    val lineCount = value.text.count { it == '\n' } + 1
     val gutterChars = lineCount.toString().length + GUTTER_SEPARATOR.length
     val syntaxTransformation = remember(palette) { CodeSyntaxTransformation(palette) }
-    Row(
+
+    var findVisible by remember(documentKey) { mutableStateOf(false) }
+    var query by remember(documentKey) { mutableStateOf("") }
+    var replacement by remember(documentKey) { mutableStateOf("") }
+    var matchCase by remember(documentKey) { mutableStateOf(false) }
+    var showGoToLine by remember(documentKey) { mutableStateOf(false) }
+
+    val editorFocus = remember { FocusRequester() }
+    val findFocus = remember { FocusRequester() }
+
+    LaunchedEffect(content) {
+        if (content != value.text) {
+            value = TextFieldValue(
+                text = content,
+                selection = TextRange(
+                    value.selection.start.coerceIn(0, content.length),
+                    value.selection.end.coerceIn(0, content.length)
+                )
+            )
+        }
+    }
+
+    val matches = remember(value.text, query, matchCase) {
+        findMatches(value.text, query, matchCase)
+    }
+    val currentMatchIndex = matches.indexOfFirst {
+        it.first == value.selection.min && it.last + 1 == value.selection.max
+    }
+
+    fun currentMatches(): List<IntRange> = findMatches(value.text, query, matchCase)
+
+    fun applyEdit(edit: TextEdit) {
+        if (edit.text != value.text) onContentChange(edit.text)
+        value = TextFieldValue(edit.text, edit.selection)
+        runCatching { editorFocus.requestFocus() }
+    }
+
+    fun selectMatch(match: IntRange) {
+        value = value.copy(selection = TextRange(match.first, match.last + 1))
+        runCatching { editorFocus.requestFocus() }
+    }
+
+    fun findNext() {
+        val available = currentMatches()
+        if (available.isEmpty()) return
+        val from = value.selection.end
+        val index = available.indexOfFirst { it.first >= from }.takeIf { it >= 0 } ?: 0
+        selectMatch(available[index])
+    }
+
+    fun findPrevious() {
+        val available = currentMatches()
+        if (available.isEmpty()) return
+        val before = value.selection.start
+        val index = available.indexOfLast { it.last < before }.takeIf { it >= 0 } ?: available.lastIndex
+        selectMatch(available[index])
+    }
+
+    fun replaceCurrent() {
+        val available = currentMatches()
+        if (available.isEmpty()) return
+        val start = value.selection.min
+        val end = value.selection.max
+        val target = available.firstOrNull { it.first == start && it.last + 1 == end }
+        if (target == null) {
+            findNext()
+            return
+        }
+        val newText = value.text.replaceRange(target.first, target.last + 1, replacement)
+        val caret = target.first + replacement.length
+        val next = findMatches(newText, query, matchCase)
+            .firstOrNull { it.first >= caret }
+            ?: findMatches(newText, query, matchCase).firstOrNull()
+        val selection = next?.let { TextRange(it.first, it.last + 1) }
+            ?: TextRange(caret.coerceIn(0, newText.length))
+        applyEdit(TextEdit(newText, selection))
+    }
+
+    fun replaceAll() {
+        val available = currentMatches()
+        if (available.isEmpty()) return
+        val text = value.text
+        val builder = StringBuilder(text.length)
+        var copied = 0
+        for (match in available) {
+            builder.append(text, copied, match.first)
+            builder.append(replacement)
+            copied = match.last + 1
+        }
+        builder.append(text, copied, text.length)
+        val newText = builder.toString()
+        applyEdit(TextEdit(newText, TextRange(newText.length)))
+    }
+
+    LaunchedEffect(findVisible) {
+        if (findVisible) runCatching { findFocus.requestFocus() }
+    }
+
+    BackHandler(enabled = findVisible) {
+        findVisible = false
+        runCatching { editorFocus.requestFocus() }
+    }
+
+    Column(
         modifier = modifier
             .fillMaxSize()
             .background(palette.background)
     ) {
-        // Divider
-        Box(
-            modifier = Modifier
-                .fillMaxHeight()
-                .width(1.dp)
-                .background(palette.selection)
+        EditorActionBar(
+            palette = palette,
+            findActive = findVisible,
+            onIndent = { applyEdit(indentSelection(value.text, value.selection)) },
+            onOutdent = { applyEdit(outdentSelection(value.text, value.selection)) },
+            onMoveLeft = { applyEdit(moveCursorHorizontally(value.text, value.selection, -1)) },
+            onMoveUp = { applyEdit(moveCursorVertically(value.text, value.selection, -1)) },
+            onMoveDown = { applyEdit(moveCursorVertically(value.text, value.selection, 1)) },
+            onMoveRight = { applyEdit(moveCursorHorizontally(value.text, value.selection, 1)) },
+            onLineStart = { applyEdit(moveCursorToLineBoundary(value.text, value.selection, toEnd = false)) },
+            onLineEnd = { applyEdit(moveCursorToLineBoundary(value.text, value.selection, toEnd = true)) },
+            onFind = { findVisible = !findVisible },
+            onGoToLine = { showGoToLine = true }
         )
 
-        // Render numbers in the same text layout so they stay aligned with source lines.
-        BasicTextField(
-            value = content,
-            onValueChange = onContentChange,
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(start = 8.dp, top = 12.dp, end = 12.dp, bottom = 12.dp),
-            textStyle = TextStyle(
-                color = palette.text,
-                fontSize = 14.sp,
-                fontFamily = FontFamily.Monospace,
-                lineHeight = 18.sp,
-                textIndent = TextIndent(
-                    restLine = (gutterChars * MONO_CHAR_ADVANCE_EM).em
+        if (findVisible) {
+            FindReplaceBar(
+                palette = palette,
+                query = query,
+                onQueryChange = { query = it },
+                replacement = replacement,
+                onReplacementChange = { replacement = it },
+                matchCase = matchCase,
+                onToggleMatchCase = { matchCase = !matchCase },
+                matchLabel = when {
+                    query.isEmpty() -> ""
+                    matches.isEmpty() -> "No results"
+                    currentMatchIndex >= 0 -> "${currentMatchIndex + 1} of ${matches.size}"
+                    matches.size == 1 -> "1 match"
+                    else -> "${matches.size} matches"
+                },
+                canReplace = currentMatchIndex >= 0,
+                canReplaceAll = matches.isNotEmpty(),
+                findFocus = findFocus,
+                onNext = { findNext() },
+                onPrevious = { findPrevious() },
+                onReplace = { replaceCurrent() },
+                onReplaceAll = { replaceAll() },
+                onClose = {
+                    findVisible = false
+                    runCatching { editorFocus.requestFocus() }
+                }
+            )
+        }
+
+        Box(modifier = Modifier.weight(1f)) {
+            Row(modifier = Modifier.fillMaxSize()) {
+                // Divider
+                Box(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .width(1.dp)
+                        .background(palette.selection)
                 )
-            ),
-            cursorBrush = SolidColor(palette.cursor),
-            visualTransformation = syntaxTransformation
+
+                // Render numbers in the same text layout so they stay aligned with source lines.
+                BasicTextField(
+                    value = value,
+                    onValueChange = { changed ->
+                        val textChanged = changed.text != value.text
+                        value = changed
+                        if (textChanged) onContentChange(changed.text)
+                    },
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .testTag(EditorTextFieldTag)
+                        .focusRequester(editorFocus)
+                        .verticalScroll(rememberScrollState())
+                        .padding(start = 8.dp, top = 12.dp, end = 12.dp, bottom = 12.dp),
+                    textStyle = TextStyle(
+                        color = palette.text,
+                        fontSize = 14.sp,
+                        fontFamily = FontFamily.Monospace,
+                        lineHeight = 18.sp,
+                        textIndent = TextIndent(
+                            restLine = (gutterChars * MONO_CHAR_ADVANCE_EM).em
+                        )
+                    ),
+                    cursorBrush = SolidColor(palette.cursor),
+                    visualTransformation = syntaxTransformation
+                )
+            }
+        }
+    }
+
+    if (showGoToLine) {
+        GoToLineDialog(
+            lineCount = lineCount,
+            onDismiss = { showGoToLine = false },
+            onGo = { line ->
+                showGoToLine = false
+                val offset = lineStartOfLine(value.text, line)
+                applyEdit(TextEdit(value.text, TextRange(offset)))
+            }
         )
     }
 }
+
+@Composable
+private fun EditorActionBar(
+    palette: EditorPalette,
+    findActive: Boolean,
+    onIndent: () -> Unit,
+    onOutdent: () -> Unit,
+    onMoveLeft: () -> Unit,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
+    onMoveRight: () -> Unit,
+    onLineStart: () -> Unit,
+    onLineEnd: () -> Unit,
+    onFind: () -> Unit,
+    onGoToLine: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .background(palette.surface)
+            .horizontalScroll(rememberScrollState()),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        ToolbarIcon(
+            contentDescription = "Indent Selection",
+            onClick = onIndent,
+            tint = palette.text
+        ) {
+            Icon(Icons.Default.FormatIndentIncrease, contentDescription = null)
+        }
+        ToolbarIcon(
+            contentDescription = "Outdent Selection",
+            onClick = onOutdent,
+            tint = palette.text
+        ) {
+            Icon(Icons.Default.FormatIndentDecrease, contentDescription = null)
+        }
+        ToolbarDivider(palette)
+        ToolbarIcon(
+            contentDescription = "Move Cursor Left",
+            onClick = onMoveLeft,
+            tint = palette.text
+        ) {
+            Icon(Icons.Default.KeyboardArrowLeft, contentDescription = null)
+        }
+        ToolbarIcon(
+            contentDescription = "Move Cursor Up",
+            onClick = onMoveUp,
+            tint = palette.text
+        ) {
+            Icon(Icons.Default.KeyboardArrowUp, contentDescription = null)
+        }
+        ToolbarIcon(
+            contentDescription = "Move Cursor Down",
+            onClick = onMoveDown,
+            tint = palette.text
+        ) {
+            Icon(Icons.Default.KeyboardArrowDown, contentDescription = null)
+        }
+        ToolbarIcon(
+            contentDescription = "Move Cursor Right",
+            onClick = onMoveRight,
+            tint = palette.text
+        ) {
+            Icon(Icons.Default.KeyboardArrowRight, contentDescription = null)
+        }
+        ToolbarDivider(palette)
+        ToolbarIcon(
+            contentDescription = "Go to Line Start",
+            onClick = onLineStart,
+            tint = palette.text
+        ) {
+            Icon(Icons.Default.Home, contentDescription = null)
+        }
+        ToolbarIcon(
+            contentDescription = "Go to Line End",
+            onClick = onLineEnd,
+            tint = palette.text
+        ) {
+            Icon(Icons.Default.LastPage, contentDescription = null)
+        }
+        ToolbarDivider(palette)
+        ToolbarIcon(
+            contentDescription = "Find and Replace",
+            onClick = onFind,
+            tint = if (findActive) MaterialTheme.colorScheme.primary else palette.text
+        ) {
+            Icon(Icons.Default.Search, contentDescription = null)
+        }
+        ToolbarIcon(
+            contentDescription = "Go to Line",
+            onClick = onGoToLine,
+            tint = palette.text
+        ) {
+            Text(
+                text = "#",
+                fontSize = 18.sp,
+                fontFamily = FontFamily.Monospace
+            )
+        }
+    }
+}
+
+@Composable
+private fun ToolbarIcon(
+    contentDescription: String,
+    onClick: () -> Unit,
+    tint: Color,
+    icon: @Composable () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(44.dp)
+            .clickable(onClick = onClick)
+            .semantics { this.contentDescription = contentDescription }
+            .padding(4.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        CompositionLocalProvider(
+            androidx.compose.material3.LocalContentColor provides tint
+        ) {
+            icon()
+        }
+    }
+}
+
+@Composable
+private fun ToolbarDivider(palette: EditorPalette) {
+    Box(
+        modifier = Modifier
+            .padding(horizontal = 4.dp)
+            .width(1.dp)
+            .height(24.dp)
+            .background(palette.selection)
+    )
+}
+
+@Composable
+private fun FindReplaceBar(
+    palette: EditorPalette,
+    query: String,
+    onQueryChange: (String) -> Unit,
+    replacement: String,
+    onReplacementChange: (String) -> Unit,
+    matchCase: Boolean,
+    onToggleMatchCase: () -> Unit,
+    matchLabel: String,
+    canReplace: Boolean,
+    canReplaceAll: Boolean,
+    findFocus: FocusRequester,
+    onNext: () -> Unit,
+    onPrevious: () -> Unit,
+    onReplace: () -> Unit,
+    onReplaceAll: () -> Unit,
+    onClose: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(palette.surface)
+            .padding(horizontal = 6.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Icons.Default.Search,
+                contentDescription = null,
+                tint = palette.muted,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            CompactEditorField(
+                value = query,
+                onValueChange = onQueryChange,
+                placeholder = "Find",
+                palette = palette,
+                focusRequester = findFocus,
+                modifier = Modifier.weight(1f),
+                testTag = FindQueryTag,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { onNext() })
+            )
+            if (matchLabel.isNotEmpty()) {
+                Text(
+                    text = matchLabel,
+                    color = palette.muted,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(horizontal = 6.dp)
+                )
+            }
+            PanelIcon(
+                contentDescription = "Previous Match",
+                icon = { Icon(Icons.Default.KeyboardArrowUp, contentDescription = null) },
+                onClick = onPrevious,
+                tint = palette.text
+            )
+            PanelIcon(
+                contentDescription = "Next Match",
+                icon = { Icon(Icons.Default.KeyboardArrowDown, contentDescription = null) },
+                onClick = onNext,
+                tint = palette.text
+            )
+            PanelToggle(
+                label = "Aa",
+                active = matchCase,
+                contentDescription = "Match Case",
+                palette = palette,
+                onClick = onToggleMatchCase
+            )
+            PanelIcon(
+                contentDescription = "Close Find",
+                icon = { Icon(Icons.Default.Close, contentDescription = null) },
+                onClick = onClose,
+                tint = palette.text
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Icons.Default.FindReplace,
+                contentDescription = null,
+                tint = palette.muted,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            CompactEditorField(
+                value = replacement,
+                onValueChange = onReplacementChange,
+                placeholder = "Replace with",
+                palette = palette,
+                modifier = Modifier.weight(1f),
+                testTag = ReplaceQueryTag
+            )
+            TextButton(onClick = onReplace, enabled = canReplace) {
+                Text("Replace", fontSize = 13.sp)
+            }
+            TextButton(onClick = onReplaceAll, enabled = canReplaceAll) {
+                Text("All", fontSize = 13.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactEditorField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    palette: EditorPalette,
+    modifier: Modifier = Modifier,
+    focusRequester: FocusRequester? = null,
+    testTag: String? = null,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default
+) {
+    val focusModifier = if (focusRequester != null) {
+        Modifier.focusRequester(focusRequester)
+    } else {
+        Modifier
+    }
+    val tagModifier = if (testTag != null) Modifier.testTag(testTag) else Modifier
+    BasicTextField(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = modifier
+            .height(34.dp)
+            .then(tagModifier)
+            .then(focusModifier),
+        textStyle = TextStyle(color = palette.text, fontSize = 13.sp),
+        cursorBrush = SolidColor(palette.cursor),
+        singleLine = true,
+        keyboardOptions = keyboardOptions,
+        keyboardActions = keyboardActions,
+        decorationBox = { innerTextField ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(palette.background)
+                    .padding(horizontal = 8.dp),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                if (value.isEmpty()) {
+                    Text(placeholder, color = palette.muted, fontSize = 13.sp)
+                }
+                innerTextField()
+            }
+        }
+    )
+}
+
+@Composable
+private fun PanelIcon(
+    contentDescription: String,
+    icon: @Composable () -> Unit,
+    onClick: () -> Unit,
+    tint: Color
+) {
+    Box(
+        modifier = Modifier
+            .size(36.dp)
+            .clickable(onClick = onClick)
+            .semantics { this.contentDescription = contentDescription },
+        contentAlignment = Alignment.Center
+    ) {
+        CompositionLocalProvider(
+            androidx.compose.material3.LocalContentColor provides tint
+        ) {
+            icon()
+        }
+    }
+}
+
+@Composable
+private fun PanelToggle(
+    label: String,
+    active: Boolean,
+    contentDescription: String,
+    palette: EditorPalette,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(36.dp)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            color = if (active) MaterialTheme.colorScheme.primary else palette.muted,
+            fontSize = 13.sp,
+            fontWeight = if (active) androidx.compose.ui.text.font.FontWeight.Bold else null,
+            modifier = Modifier.semantics { this.contentDescription = contentDescription }
+        )
+    }
+}
+
+@Composable
+private fun GoToLineDialog(
+    lineCount: Int,
+    onDismiss: () -> Unit,
+    onGo: (Int) -> Unit
+) {
+    var input by remember { mutableStateOf("") }
+    val focusRequester = remember { FocusRequester() }
+    val line = input.trim().toIntOrNull()
+    val valid = line != null && line in 1..lineCount
+
+    LaunchedEffect(Unit) {
+        runCatching { focusRequester.requestFocus() }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Go to Line") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = input,
+                    onValueChange = { input = it.filter(Char::isDigit) },
+                    label = { Text("Line Number") },
+                    supportingText = { Text("Enter a line between 1 and $lineCount") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    keyboardActions = KeyboardActions(onGo = { if (valid) onGo(line!!) }),
+                    modifier = Modifier
+                        .testTag(GoToLineFieldTag)
+                        .focusRequester(focusRequester)
+                )
+            }
+        },
+        confirmButton = {
+            Button(onClick = { if (valid) onGo(line!!) }, enabled = valid) {
+                Text("Go")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}
+
+internal const val EditorTextFieldTag = "EditorTextField"
+internal const val FindQueryTag = "FindQuery"
+internal const val ReplaceQueryTag = "ReplaceQuery"
+internal const val GoToLineFieldTag = "GoToLineField"
 
 private const val GUTTER_SEPARATOR = "    "
 
