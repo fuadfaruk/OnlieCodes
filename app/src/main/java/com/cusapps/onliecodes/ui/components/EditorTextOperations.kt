@@ -2,7 +2,8 @@ package com.cusapps.onliecodes.ui.components
 
 import androidx.compose.ui.text.TextRange
 
-internal const val INDENT_UNIT = "    "
+internal const val DEFAULT_INDENT_WIDTH = 4
+internal const val DEFAULT_INDENT_UNIT = "    "
 
 internal data class TextEdit(val text: String, val selection: TextRange)
 
@@ -39,38 +40,51 @@ internal fun lineStartOfLine(text: String, line: Int): Int {
     return start
 }
 
-internal fun indentSelection(text: String, selection: TextRange): TextEdit {
+internal fun indentSelection(
+    text: String,
+    selection: TextRange,
+    indentUnit: String = DEFAULT_INDENT_UNIT
+): TextEdit {
+    if (indentUnit.isEmpty()) return TextEdit(text, selection)
     if (selection.collapsed) {
         val offset = selection.start.coerceIn(0, text.length)
-        val newText = text.substring(0, offset) + INDENT_UNIT + text.substring(offset)
-        return TextEdit(newText, TextRange(offset + INDENT_UNIT.length))
+        val newText = text.substring(0, offset) + indentUnit + text.substring(offset)
+        return TextEdit(newText, TextRange(offset + indentUnit.length))
     }
     val starts = affectedLineStarts(text, selection)
-    val builder = StringBuilder(text.length + starts.size * INDENT_UNIT.length)
+    val builder = StringBuilder(text.length + starts.size * indentUnit.length)
     var copied = 0
     for (start in starts) {
         builder.append(text, copied, start)
-        builder.append(INDENT_UNIT)
+        builder.append(indentUnit)
         copied = start
     }
     builder.append(text, copied, text.length)
 
     fun shifted(offset: Int): Int =
-        (offset + starts.count { it <= offset } * INDENT_UNIT.length).coerceIn(0, builder.length)
+        (offset + starts.count { it <= offset } * indentUnit.length).coerceIn(0, builder.length)
 
     return TextEdit(builder.toString(), mappedSelection(selection, ::shifted))
 }
 
-internal fun outdentSelection(text: String, selection: TextRange): TextEdit {
+internal fun outdentSelection(
+    text: String,
+    selection: TextRange,
+    indentWidth: Int = DEFAULT_INDENT_WIDTH
+): TextEdit {
     val starts = affectedLineStarts(text, selection)
     val removals = starts.associateWith { start ->
         var removed = 0
-        while (
-            removed < INDENT_UNIT.length &&
-            start + removed < text.length &&
-            (text[start + removed] == ' ' || text[start + removed] == '\t')
-        ) {
-            removed++
+        if (start < text.length && text[start] == '\t' && indentWidth > 0) {
+            removed = 1
+        } else {
+            while (
+                removed < indentWidth &&
+                start + removed < text.length &&
+                text[start + removed] == ' '
+            ) {
+                removed++
+            }
         }
         removed
     }.filterValues { it > 0 }

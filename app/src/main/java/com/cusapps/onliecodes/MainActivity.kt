@@ -19,6 +19,8 @@ import androidx.lifecycle.lifecycleScope
 import android.webkit.MimeTypeMap
 import com.cusapps.onliecodes.model.DraftAutosaver
 import com.cusapps.onliecodes.model.EditorSession
+import com.cusapps.onliecodes.model.EditorSettings
+import com.cusapps.onliecodes.model.EditorSettingsStore
 import com.cusapps.onliecodes.model.LocalDraftStore
 import com.cusapps.onliecodes.model.LocalSessionStore
 import com.cusapps.onliecodes.model.OpenFile
@@ -60,7 +62,12 @@ class MainActivity : ComponentActivity() {
     )
 
     private var isDarkTheme by mutableStateOf(true)
+    private var editorSettings by mutableStateOf(EditorSettings())
     private var isRestoringSession by mutableStateOf(true)
+
+    private val settingsStore by lazy {
+        EditorSettingsStore(getSharedPreferences("settings", Context.MODE_PRIVATE))
+    }
 
     private var rootTreeUri: Uri? = null
     private var sessionProjectUri: Uri? = null
@@ -97,6 +104,7 @@ class MainActivity : ComponentActivity() {
         restoreSession()
         isDarkTheme = getSharedPreferences("settings", Context.MODE_PRIVATE)
             .getBoolean("dark_theme", true)
+        editorSettings = settingsStore.load()
         setContent {
             OnlieCodesTheme(darkTheme = isDarkTheme) {
                 val projectNameState = _projectName.collectAsState()
@@ -133,6 +141,8 @@ class MainActivity : ComponentActivity() {
                     onRenameFile = { file, newName -> renameFile(file, newName) },
                     isDarkTheme = isDarkTheme,
                     onToggleTheme = { toggleTheme() },
+                    editorSettings = editorSettings,
+                    onEditorSettingsChange = { updateEditorSettings(it) },
                     isRestoringSession = isRestoringSession
                 )
             }
@@ -187,6 +197,12 @@ class MainActivity : ComponentActivity() {
             .edit()
             .putBoolean("dark_theme", isDarkTheme)
             .apply()
+    }
+
+    private fun updateEditorSettings(settings: EditorSettings) {
+        val normalized = settings.normalized()
+        editorSettings = normalized
+        settingsStore.save(normalized)
     }
 
     private fun saveRootTreeUri(uri: Uri) {

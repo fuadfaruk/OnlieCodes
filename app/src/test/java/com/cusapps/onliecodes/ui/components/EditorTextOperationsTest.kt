@@ -31,6 +31,26 @@ class EditorTextOperationsTest {
     }
 
     @Test
+    fun indentUsesConfiguredWidthOrTab() {
+        val spaces = indentSelection("a\nb", TextRange(0, 3), indentUnit = "  ")
+        assertEquals("  a\n  b", spaces.text)
+        assertEquals(TextRange(2, 7), spaces.selection)
+
+        val tab = indentSelection("abc", TextRange(1), indentUnit = "\t")
+        assertEquals("a\tbc", tab.text)
+        assertEquals(TextRange(2), tab.selection)
+    }
+
+    @Test
+    fun outdentUsesConfiguredWidthAndRemovesTabs() {
+        val spaces = outdentSelection("    a\n  b\n      c", TextRange(0, 17), indentWidth = 2)
+        assertEquals("  a\nb\n    c", spaces.text)
+
+        val tab = outdentSelection("\ta\n\t\tb", TextRange(0, 5), indentWidth = 4)
+        assertEquals("a\n\tb", tab.text)
+    }
+
+    @Test
     fun indentSelectionCoversEveryTouchedLine() {
         val edit = indentSelection("a\nb\nc", TextRange(0, 3))
 

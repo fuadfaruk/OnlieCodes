@@ -33,6 +33,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
+import com.cusapps.onliecodes.model.EditorSettings
 import com.cusapps.onliecodes.model.OpenFile
 import com.cusapps.onliecodes.model.ProjectFile
 import com.cusapps.onliecodes.ui.theme.OnlieCodesTheme
@@ -506,6 +507,77 @@ class MainScreenTest {
         ).assertIsDisplayed()
         compose.onNodeWithText("Delete and Discard").assertDoesNotExist()
         compose.onNodeWithText("Delete").assertIsEnabled()
+    }
+
+    @Test
+    fun settingsDialogExposesAppearanceAndEditingControlsAndPersistsChanges() {
+        var settings by mutableStateOf(EditorSettings())
+        var toggles = 0
+        compose.setContent {
+            OnlieCodesTheme {
+                MainScreen(
+                    projectName = "Project",
+                    projectFiles = emptyList(),
+                    openFiles = listOf(first),
+                    activeFile = first,
+                    projectMissing = false,
+                    filesPendingSave = null,
+                    isSaving = false,
+                    errorMessage = null,
+                    errorTitle = "Action Failed",
+                    onOpenFolderClick = {},
+                    onSelectProjectClick = {},
+                    onInitializeProjectClick = {},
+                    onProjectMissingDismissed = {},
+                    onFileClick = {},
+                    onToggleExpand = {},
+                    onTabSelect = {},
+                    onTabClose = {},
+                    onContentChange = {},
+                    onSaveClick = {},
+                    onSaveChanges = {},
+                    onDiscardChanges = {},
+                    onCancelChanges = {},
+                    onErrorDismissed = {},
+                    onCreateFile = { _, _ -> },
+                    onCreateFolder = { _, _ -> },
+                    onDeleteFile = {},
+                    onRenameFile = { _, _ -> },
+                    isDarkTheme = true,
+                    onToggleTheme = { toggles++ },
+                    editorSettings = settings,
+                    onEditorSettingsChange = { settings = it }
+                )
+            }
+        }
+
+        compose.onNodeWithContentDescription("Options").performClick()
+        compose.onNodeWithText("Settings").performClick()
+
+        compose.onNodeWithText("Dark Theme").assertIsDisplayed()
+        compose.onNodeWithText("Font Size").assertIsDisplayed()
+        compose.onNodeWithText("Line Spacing").assertIsDisplayed()
+        compose.onNodeWithText("Soft Wrap").assertExists()
+        compose.onNodeWithText("2 spaces").assertExists()
+        compose.onNodeWithText("4 spaces").assertExists()
+        compose.onNodeWithText("8 spaces").assertExists()
+        compose.onNodeWithText("Use Tabs").assertExists()
+
+        compose.onNodeWithContentDescription("Soft Wrap").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("Soft Wrap").performClick()
+        assertEquals(false, settings.softWrap)
+        compose.onNodeWithText("2 spaces").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("2 spaces").performClick()
+        assertEquals(2, settings.indentWidth)
+        compose.onNodeWithContentDescription("Use Tabs").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("Use Tabs").performClick()
+        assertEquals(true, settings.useTabs)
+        compose.onNodeWithContentDescription("Dark Theme").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("Dark Theme").performClick()
+        assertEquals(1, toggles)
+
+        compose.onNodeWithText("Done").performClick()
+        compose.onNodeWithText("Settings").assertDoesNotExist()
     }
 
     @Test

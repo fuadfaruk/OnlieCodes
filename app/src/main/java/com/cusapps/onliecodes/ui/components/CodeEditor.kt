@@ -30,15 +30,18 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.OffsetMapping
@@ -49,22 +52,41 @@ import androidx.compose.ui.text.style.TextIndent
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import com.cusapps.onliecodes.model.EditorSettings
 import com.cusapps.onliecodes.ui.theme.*
 import java.util.regex.Pattern
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalTextApi::class)
 @Composable
 fun CodeEditor(
     content: String,
     onContentChange: (String) -> Unit,
     modifier: Modifier = Modifier,
-    documentKey: Any? = null
+    documentKey: Any? = null,
+    settings: EditorSettings = EditorSettings()
 ) {
     val palette = LocalEditorPalette.current
+    val normalizedSettings = settings.normalized()
     var value by remember(documentKey) { mutableStateOf(TextFieldValue(content)) }
     val lineCount = value.text.count { it == '\n' } + 1
     val gutterChars = lineCount.toString().length + GUTTER_SEPARATOR.length
     val syntaxTransformation = remember(palette) { CodeSyntaxTransformation(palette) }
+    val verticalScrollState = rememberScrollState()
+    val horizontalScrollState = rememberScrollState()
+    val density = LocalDensity.current
+    val textMeasurer = rememberTextMeasurer()
+    val longestLineChars = remember(value.text) {
+        value.text.split('\n').maxOfOrNull { it.length } ?: 0
+    }
+    val charWidthPx = remember(normalizedSettings.fontSizeSp, textMeasurer) {
+        textMeasurer.measure(
+            text = "M".repeat(10),
+            style = TextStyle(fontSize = normalizedSettings.fontSizeSp.sp, fontFamily = FontFamily.Monospace)
+        ).size.width / 10f
+    }
+    val noWrapWidth = with(density) {
+        ((longestLineChars + gutterChars) * charWidthPx).toDp() + 20.dp
+    }
 
     var findVisible by remember(documentKey) { mutableStateOf(false) }
     var query by remember(documentKey) { mutableStateOf("") }
@@ -176,8 +198,12 @@ fun CodeEditor(
         EditorActionBar(
             palette = palette,
             findActive = findVisible,
-            onIndent = { applyEdit(indentSelection(value.text, value.selection)) },
-            onOutdent = { applyEdit(outdentSelection(value.text, value.selection)) },
+            onIndent = {
+                applyEdit(indentSelection(value.text, value.selection, normalizedSettings.indentUnit))
+            },
+            onOutdent = {
+                applyEdit(outdentSelection(value.text, value.selection, normalizedSettings.indentWidth))
+            },
             onMoveLeft = { applyEdit(moveCursorHorizontally(value.text, value.selection, -1)) },
             onMoveUp = { applyEdit(moveCursorVertically(value.text, value.selection, -1)) },
             onMoveDown = { applyEdit(moveCursorVertically(value.text, value.selection, 1)) },
@@ -218,7 +244,8 @@ fun CodeEditor(
             )
         }
 
-        Box(modifier = Modifier.weight(1f)) {
+        BoxWithConstraints(modifier = Modifier.weight(1f)) {
+            val viewportWidth = (maxWidth - 1.dp).coerceAtLeast(0.dp)
             Row(modifier = Modifier.fillMaxSize()) {
                 // Divider
                 Box(
@@ -237,16 +264,31 @@ fun CodeEditor(
                         if (textChanged) onContentChange(changed.text)
                     },
                     modifier = Modifier
-                        .fillMaxSize()
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .then(
+                            if (normalizedSettings.softWrap) {
+                                Modifier
+                            } else {
+                                Modifier.horizontalScroll(horizontalScrollState)
+                            }
+                        )
+                        .then(
+                            if (normalizedSettings.softWrap) {
+                                Modifier.fillMaxWidth()
+                            } else {
+                                Modifier.width(maxOf(noWrapWidth, viewportWidth))
+                            }
+                        )
                         .testTag(EditorTextFieldTag)
                         .focusRequester(editorFocus)
-                        .verticalScroll(rememberScrollState())
+                        .verticalScroll(verticalScrollState)
                         .padding(start = 8.dp, top = 12.dp, end = 12.dp, bottom = 12.dp),
                     textStyle = TextStyle(
                         color = palette.text,
-                        fontSize = 14.sp,
+                        fontSize = normalizedSettings.fontSizeSp.sp,
                         fontFamily = FontFamily.Monospace,
-                        lineHeight = 18.sp,
+                        lineHeight = normalizedSettings.lineHeightSp.sp,
                         textIndent = TextIndent(
                             restLine = (gutterChars * MONO_CHAR_ADVANCE_EM).em
                         )

@@ -21,9 +21,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.cusapps.onliecodes.model.EditorSettings
 import com.cusapps.onliecodes.model.OpenFile
 import com.cusapps.onliecodes.model.ProjectFile
 import com.cusapps.onliecodes.ui.components.CodeEditor
+import com.cusapps.onliecodes.ui.components.EditorSettingsDialog
 import com.cusapps.onliecodes.ui.components.FileTabs
 import com.cusapps.onliecodes.ui.components.FileTree
 import com.cusapps.onliecodes.ui.theme.LocalEditorPalette
@@ -61,6 +63,8 @@ fun MainScreen(
     onRenameFile: (ProjectFile, String) -> Unit,
     isDarkTheme: Boolean,
     onToggleTheme: () -> Unit,
+    editorSettings: EditorSettings = EditorSettings(),
+    onEditorSettingsChange: (EditorSettings) -> Unit = {},
     isRestoringSession: Boolean = false
 ) {
     var showSidebar by remember { mutableStateOf(true) }
@@ -273,7 +277,8 @@ fun MainScreen(
                                     content = activeFile.content,
                                     onContentChange = onContentChange,
                                     modifier = Modifier.fillMaxSize(),
-                                    documentKey = activeFile.uri
+                                    documentKey = activeFile.uri,
+                                    settings = editorSettings
                                 )
                             }
                         } else {
@@ -505,25 +510,12 @@ fun MainScreen(
 
     // Dialog: Settings
     if (showSettingsDialog) {
-        AlertDialog(
-            onDismissRequest = { showSettingsDialog = false },
-            title = { Text("Settings") },
-            text = {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text("Dark Theme")
-                    Switch(
-                        checked = isDarkTheme,
-                        onCheckedChange = { onToggleTheme() }
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showSettingsDialog = false }) { Text("Done") }
-            }
+        EditorSettingsDialog(
+            isDarkTheme = isDarkTheme,
+            onToggleTheme = onToggleTheme,
+            settings = editorSettings,
+            onSettingsChange = onEditorSettingsChange,
+            onDismiss = { showSettingsDialog = false }
         )
     }
 
