@@ -6,7 +6,7 @@ OnlieCodes (shown as **Onlie Codes** on Android) is a native Android code and te
 
 - Folder-based projects using Android's Storage Access Framework, with access granted through the system folder picker.
 - An expandable file tree with actions to create, rename, and delete files and folders.
-- Tabbed editing with an unsaved-change indicator and a save action for the active file.
+- Tabbed editing with explicit **Saved** and **Draft** tab badges, a persistent document status bar, and a save action for the active file.
 - Save / Discard / Cancel confirmation before closing a modified tab or switching projects, with Save All for multiple modified files.
 - Automatic local drafts after a one-second typing pause, recovered when a file is reopened without overwriting its original.
 - Session recovery restores open tabs in order, the active file, and local drafts when the app restarts.
@@ -74,7 +74,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 1. Tap **Open Folder**, select a project directory in the system picker, and grant access.
 2. Expand folders in the **PROJECT FILES** sidebar and tap a file to open it in a tab. Use the menu button to hide or show the sidebar.
 3. Use **New File** and **New Folder** in the sidebar toolbar to create items at the project root. Each item's **File Actions** menu provides rename/delete actions; folders also provide creation actions for their contents.
-4. Edit a file and tap **Save Current File** in the top bar. A `*` beside a tab name indicates unsaved changes.
+4. Edit a file and tap **Save to Original File** in the top bar. Each tab shows a **Saved** or **Draft** badge, and the status bar above the editor explicitly states whether the document matches the original file or exists only as a local draft.
 5. Use **Options > Open New Project** to select another folder, or **Options > Settings > Dark Theme** to switch themes.
 
 **Saving original files is manual.** Modified files get independent local drafts after a one-second typing pause, and pending drafts are also written when the app goes into the background. Drafts are stored in app-private storage excluded from Android backups, not in the project folder. Reopening a file restores its draft and keeps it marked as modified until you explicitly Save. A successful Save, reverting to the saved text, or confirmed Discard removes the corresponding draft; Cancel and failed saves retain it. Drafts are not backups and are removed if app data is cleared or the app is uninstalled.

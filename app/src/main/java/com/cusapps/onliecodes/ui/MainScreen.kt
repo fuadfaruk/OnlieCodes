@@ -25,6 +25,7 @@ import com.cusapps.onliecodes.model.EditorSettings
 import com.cusapps.onliecodes.model.OpenFile
 import com.cusapps.onliecodes.model.ProjectFile
 import com.cusapps.onliecodes.ui.components.CodeEditor
+import com.cusapps.onliecodes.ui.components.DocumentStatusBar
 import com.cusapps.onliecodes.ui.components.EditorSettingsDialog
 import com.cusapps.onliecodes.ui.components.FileTabs
 import com.cusapps.onliecodes.ui.components.FileTree
@@ -186,7 +187,7 @@ fun MainScreen(
                                     } else {
                                         Icon(
                                             imageVector = Icons.Default.Save,
-                                            contentDescription = "Save Current File",
+                                            contentDescription = "Save to Original File",
                                             tint = if (activeFile.isModified) MaterialTheme.colorScheme.primary else Color.Gray
                                         )
                                     }
@@ -273,6 +274,10 @@ fun MainScreen(
                             )
 
                             if (activeFile != null) {
+                                DocumentStatusBar(
+                                    file = activeFile,
+                                    isSaving = isSaving
+                                )
                                 CodeEditor(
                                     content = activeFile.content,
                                     onContentChange = onContentChange,

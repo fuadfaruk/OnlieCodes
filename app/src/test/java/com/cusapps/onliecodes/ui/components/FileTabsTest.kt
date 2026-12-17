@@ -26,6 +26,23 @@ class FileTabsTest {
     val compose = createAndroidComposeRule<ComponentActivity>()
 
     @Test
+    @Config(qualifiers = "w800dp-h800dp-mdpi")
+    fun tabsShowExplicitSavedAndDraftBadges() {
+        val saved = OpenFile(Uri.parse("content://files/saved.kt"), "Saved.kt", "same")
+        val draft = OpenFile(Uri.parse("content://files/draft.kt"), "Draft.kt", "edited", "original")
+        val editor = EditorSession(writeFile = {}, switchProject = {})
+        editor.restoreFiles(listOf(saved, draft), saved.uri)
+        compose.setContent {
+            OnlieCodesTheme {
+                FileTabs(editor.openFiles, editor.activeFile, onTabSelect = {}, onTabClose = {})
+            }
+        }
+
+        compose.onNodeWithText("Saved").assertIsDisplayed()
+        compose.onNodeWithText("Draft").assertIsDisplayed()
+    }
+
+    @Test
     fun openingNewAndExistingFilesRevealsTheirTabs() {
         val files = (1..10).map { index ->
             OpenFile(Uri.parse("content://files/file$index.kt"), "file$index.kt", "")
@@ -68,14 +85,14 @@ class FileTabsTest {
         compose.runOnIdle { editor.openFile(second) }
 
         compose.onNodeWithText("main/src/Shared.kt").assertIsDisplayed().performClick()
-        compose.onNodeWithText("test/src/Shared.kt *").assertIsDisplayed()
+        compose.onNodeWithText("test/src/Shared.kt").assertIsDisplayed()
         compose.runOnIdle {
             assertEquals(first.uri, editor.activeFile?.uri)
             editor.requestCloseTab(first.uri)
         }
 
-        compose.onNodeWithText("Shared.kt *").assertIsDisplayed()
-        compose.onNodeWithText("test/src/Shared.kt *").assertDoesNotExist()
+        compose.onNodeWithText("Shared.kt").assertIsDisplayed()
+        compose.onNodeWithText("test/src/Shared.kt").assertDoesNotExist()
     }
 
     @Test
@@ -92,11 +109,11 @@ class FileTabsTest {
         }
 
         compose.onNodeWithText("./Shared.kt").assertIsDisplayed()
-        compose.onNodeWithText("Shared.kt (2) *").assertIsDisplayed()
+        compose.onNodeWithText("Shared.kt (2)").assertIsDisplayed()
 
         compose.runOnIdle { editor.openFile(restored.copy(content = "original", parentPath = "src")) }
 
-        compose.onNodeWithText("src/Shared.kt *").assertIsDisplayed()
-        compose.onNodeWithText("Shared.kt (2) *").assertDoesNotExist()
+        compose.onNodeWithText("src/Shared.kt").assertIsDisplayed()
+        compose.onNodeWithText("Shared.kt (2)").assertDoesNotExist()
     }
 }

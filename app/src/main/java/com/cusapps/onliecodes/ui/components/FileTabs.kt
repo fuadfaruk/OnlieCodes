@@ -88,10 +88,14 @@ fun FileTabs(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = label + (if (openFile.isModified) " *" else ""),
+                    text = label,
                     color = if (isActive) MaterialTheme.colorScheme.primary else palette.muted,
                     fontSize = 14.sp,
                     fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                DocumentStatusBadge(
+                    status = if (openFile.isModified) DocumentUiStatus.DRAFT else DocumentUiStatus.SAVED
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Icon(

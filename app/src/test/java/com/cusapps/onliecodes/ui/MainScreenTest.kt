@@ -121,7 +121,7 @@ class MainScreenTest {
         showConfirmation(listOf(first), projectName = projectName, pendingFiles = null)
 
         assertSingleLineEllipsis(compose.onNodeWithText(projectName))
-        compose.onNodeWithContentDescription("Save Current File").assertIsDisplayed().assertIsEnabled()
+        compose.onNodeWithContentDescription("Save to Original File").assertIsDisplayed().assertIsEnabled()
         compose.onNodeWithContentDescription("Options").assertIsDisplayed().performClick()
         compose.onNodeWithText("Show Project Name").performClick()
 
@@ -204,7 +204,9 @@ class MainScreenTest {
 
         targets.forEach { target ->
             compose.onNodeWithContentDescription("Toggle Sidebar").performClick()
-            compose.onNodeWithText(target.name).performClick()
+            compose.onNode(hasText(target.name) and !hasText("Saved") and !hasText("Draft"))
+                .assertIsDisplayed()
+                .performClick()
 
             compose.onNodeWithText("PROJECT FILES").assertIsNotDisplayed()
             compose.onNode(hasSetTextAction()).assertIsDisplayed()
@@ -264,7 +266,9 @@ class MainScreenTest {
 
         compose.onNodeWithText("PROJECT FILES").assertIsDisplayed()
         val withSidebar = compose.onNode(hasSetTextAction()).fetchSemanticsNode().boundsInRoot.width
-        compose.onNodeWithText(target.name).performClick()
+        compose.onNode(hasText(target.name) and !hasText("Saved") and !hasText("Draft"))
+            .assertIsDisplayed()
+            .performClick()
 
         assertEquals(listOf(target), selections)
         compose.onNodeWithText("PROJECT FILES").assertIsDisplayed()
@@ -344,8 +348,8 @@ class MainScreenTest {
         var saves = 0
         showConfirmation(listOf(first, second), onSave = { saves++ })
 
-        compose.onNodeWithText("first.kt").assertExists()
-        compose.onNodeWithText("second.kt").assertExists()
+        compose.onNode(hasText("first.kt") and hasAnyAncestor(isDialog())).assertExists()
+        compose.onNode(hasText("second.kt") and hasAnyAncestor(isDialog())).assertExists()
         compose.onNodeWithText("Save").assertDoesNotExist()
         compose.onNodeWithText("Save All").performClick()
 
@@ -389,13 +393,13 @@ class MainScreenTest {
         compose.onNodeWithText("Save Failed").assertIsDisplayed()
         compose.onNodeWithText("Action Failed").assertDoesNotExist()
         compose.onNodeWithText(error).assertIsDisplayed()
-        compose.onNodeWithText("first.kt *").assertExists()
+        compose.onNodeWithText("first.kt").assertExists()
         compose.onNodeWithText("OK").performClick()
 
         assertEquals(1, dismissals)
         compose.onNodeWithText("Save Failed").assertDoesNotExist()
-        compose.onNodeWithText("first.kt *").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Save Current File").assertIsEnabled()
+        compose.onNodeWithText("first.kt").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Save to Original File").assertIsEnabled()
     }
 
     @Test
@@ -405,7 +409,7 @@ class MainScreenTest {
         }
         val error = "Could not save 'file1.kt': Permission denied"
         showConfirmation(files, errorTitle = "Save Failed")
-        compose.onNodeWithText("file20.kt").performScrollTo().assertIsDisplayed()
+        compose.onNode(hasText("file20.kt") and hasAnyAncestor(isDialog())).performScrollTo().assertIsDisplayed()
 
         compose.runOnIdle { displayedError = error }
 
@@ -467,7 +471,7 @@ class MainScreenTest {
 
         assertEquals(0, deletions)
         compose.onNodeWithText("Delete Confirmation").assertDoesNotExist()
-        compose.onNodeWithText("first.kt *").assertIsDisplayed()
+        compose.onNode(hasText("first.kt") and hasText("Draft")).assertIsDisplayed()
     }
 
     @Test
@@ -581,6 +585,61 @@ class MainScreenTest {
     }
 
     @Test
+    fun documentStatusBarExplicitlyDistinguishesSavedDraftAndSavingStates() {
+        val clean = first.copy(content = "original")
+        var active by mutableStateOf(clean)
+        var saving by mutableStateOf(false)
+        compose.setContent {
+            OnlieCodesTheme {
+                MainScreen(
+                    projectName = "Project",
+                    projectFiles = emptyList(),
+                    openFiles = listOf(active),
+                    activeFile = active,
+                    projectMissing = false,
+                    filesPendingSave = null,
+                    isSaving = saving,
+                    errorMessage = null,
+                    errorTitle = "Action Failed",
+                    onOpenFolderClick = {},
+                    onSelectProjectClick = {},
+                    onInitializeProjectClick = {},
+                    onProjectMissingDismissed = {},
+                    onFileClick = {},
+                    onToggleExpand = {},
+                    onTabSelect = {},
+                    onTabClose = {},
+                    onContentChange = {},
+                    onSaveClick = {},
+                    onSaveChanges = {},
+                    onDiscardChanges = {},
+                    onCancelChanges = {},
+                    onErrorDismissed = {},
+                    onCreateFile = { _, _ -> },
+                    onCreateFolder = { _, _ -> },
+                    onDeleteFile = {},
+                    onRenameFile = { _, _ -> },
+                    isDarkTheme = true,
+                    onToggleTheme = {}
+                )
+            }
+        }
+
+        compose.onNodeWithText("Saved to original file").assertIsDisplayed()
+        compose.onNodeWithText("The editor matches the original file.").assertIsDisplayed()
+
+        compose.runOnIdle { active = first }
+        compose.onNodeWithText("Draft only - original file not updated").assertIsDisplayed()
+        compose.onNodeWithText(
+            "Changes are kept as a local draft on this device. Save to update the original file."
+        ).assertIsDisplayed()
+        compose.onNodeWithText("Saved to original file").assertDoesNotExist()
+
+        compose.runOnIdle { saving = true }
+        compose.onNodeWithText("Saving draft to original file...").assertIsDisplayed()
+    }
+
+    @Test
     fun recoveryShowsProgressAndPreventsEditingOrSwitchingProjects() {
         showConfirmation(
             listOf(first),
@@ -593,7 +652,7 @@ class MainScreenTest {
         compose.onNodeWithText("Restoring session...").assertExists()
         compose.onNodeWithContentDescription("Toggle Sidebar").assertIsNotEnabled()
         compose.onNodeWithText("Open Folder").assertIsNotEnabled()
-        compose.onNodeWithContentDescription("Save Current File").assertIsNotEnabled()
+        compose.onNodeWithContentDescription("Save to Original File").assertIsNotEnabled()
         compose.onNodeWithText("edited").assertDoesNotExist()
         compose.onNodeWithText("Recovery warning").assertDoesNotExist()
         compose.onNodeWithContentDescription("Options").performClick()

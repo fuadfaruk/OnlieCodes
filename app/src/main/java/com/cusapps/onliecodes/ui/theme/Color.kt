@@ -49,7 +49,8 @@ data class EditorPalette(
     val string: Color,
     val comment: Color,
     val number: Color,
-    val function: Color
+    val function: Color,
+    val warning: Color
 )
 
 val DarkEditorPalette = EditorPalette(
@@ -64,7 +65,8 @@ val DarkEditorPalette = EditorPalette(
     string = CodeString,
     comment = CodeComment,
     number = CodeNumber,
-    function = CodeFunction
+    function = CodeFunction,
+    warning = Color(0xFFFFB86C)
 )
 
 val LightEditorPalette = EditorPalette(
@@ -79,7 +81,8 @@ val LightEditorPalette = EditorPalette(
     string = CodeStringLight,
     comment = CodeCommentLight,
     number = CodeNumberLight,
-    function = CodeFunctionLight
+    function = CodeFunctionLight,
+    warning = Color(0xFFB45309)
 )
 
 val LocalEditorPalette = staticCompositionLocalOf { DarkEditorPalette }
