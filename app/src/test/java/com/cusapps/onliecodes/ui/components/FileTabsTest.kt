@@ -4,7 +4,10 @@ import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.cusapps.onliecodes.model.EditorSession
@@ -86,6 +89,8 @@ class FileTabsTest {
 
         compose.onNodeWithText("main/src/Shared.kt").assertIsDisplayed().performClick()
         compose.onNodeWithText("test/src/Shared.kt").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Close main/src/Shared.kt").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Close test/src/Shared.kt").assertIsDisplayed()
         compose.runOnIdle {
             assertEquals(first.uri, editor.activeFile?.uri)
             editor.requestCloseTab(first.uri)
@@ -93,6 +98,35 @@ class FileTabsTest {
 
         compose.onNodeWithText("Shared.kt").assertIsDisplayed()
         compose.onNodeWithText("test/src/Shared.kt").assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "w800dp-h800dp-mdpi")
+    fun tabsExposeSelectedStateAndDescriptiveCloseActions() {
+        val first = OpenFile(Uri.parse("content://files/1"), "First.kt", "")
+        val second = OpenFile(Uri.parse("content://files/2"), "Second.kt", "")
+        val editor = EditorSession(writeFile = {}, switchProject = {})
+        editor.restoreFiles(listOf(first, second), first.uri)
+        compose.setContent {
+            OnlieCodesTheme {
+                FileTabs(
+                    editor.openFiles,
+                    editor.activeFile,
+                    onTabSelect = { editor.selectFile(it.uri) },
+                    onTabClose = {}
+                )
+            }
+        }
+
+        compose.onNodeWithText("First.kt").assertIsSelected()
+        compose.onNodeWithText("Second.kt").assertIsNotSelected()
+        compose.onNodeWithContentDescription("Close First.kt").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Close Second.kt").assertIsDisplayed()
+
+        compose.onNodeWithText("Second.kt").performClick()
+
+        compose.onNodeWithText("Second.kt").assertIsSelected()
+        compose.onNodeWithText("First.kt").assertIsNotSelected()
     }
 
     @Test

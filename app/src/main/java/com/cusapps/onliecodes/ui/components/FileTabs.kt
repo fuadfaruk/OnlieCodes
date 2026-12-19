@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
@@ -18,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -58,6 +61,7 @@ fun FileTabs(
             .fillMaxWidth()
             .height(48.dp)
             .background(palette.background)
+            .selectableGroup()
             .horizontalScroll(rememberScrollState()),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -83,7 +87,11 @@ fun FileTabs(
                     .fillMaxHeight()
                     .then(if (isActive) revealActiveTab else Modifier)
                     .background(if (isActive) palette.surface else Color.Transparent)
-                    .clickable { onTabSelect(openFile) }
+                    .selectable(
+                        selected = isActive,
+                        role = Role.Tab,
+                        onClick = { onTabSelect(openFile) }
+                    )
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -100,11 +108,11 @@ fun FileTabs(
                 Spacer(modifier = Modifier.width(8.dp))
                 Icon(
                     imageVector = Icons.Default.Close,
-                    contentDescription = "Close Tab",
+                    contentDescription = "Close $label",
                     tint = if (isActive) MaterialTheme.colorScheme.primary else palette.muted,
                     modifier = Modifier
                         .size(16.dp)
-                        .clickable(enabled = canCloseTabs) { onTabClose(openFile) }
+                        .clickable(enabled = canCloseTabs, role = Role.Button) { onTabClose(openFile) }
                 )
             }
             // Vertical divider between tabs
