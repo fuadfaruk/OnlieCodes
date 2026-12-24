@@ -28,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalDensity
@@ -37,6 +38,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -55,6 +57,7 @@ import androidx.compose.ui.unit.sp
 import com.cusapps.onliecodes.model.EditorSettings
 import com.cusapps.onliecodes.ui.theme.*
 import java.util.regex.Pattern
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalTextApi::class)
 @Composable
@@ -246,6 +249,45 @@ fun CodeEditor(
 
         BoxWithConstraints(modifier = Modifier.weight(1f)) {
             val viewportWidth = (maxWidth - 1.dp).coerceAtLeast(0.dp)
+            val verticalPadding = 12.dp
+            val handleSpace = 28.dp
+            var focused by remember { mutableStateOf(false) }
+            var textLayout by remember(value.text) { mutableStateOf<TextLayoutResult?>(null) }
+
+            // The layout includes a gutter per source line and may wrap onto multiple visual rows.
+            val end = value.selection.end
+            val layout = textLayout
+            val caret = remember(layout, end) {
+                layout?.getCursorRect(end + lineNumberAt(value.text, end) * gutterChars)
+            }
+            if (focused && layout != null && caret != null) {
+                val height = constraints.maxHeight
+                var lastHeight by remember { mutableIntStateOf(height) }
+                LaunchedEffect(layout, caret, constraints) {
+                    // Don't undo a manual scroll when dismissing the keyboard.
+                    val expanded = height > lastHeight
+                    lastHeight = height
+                    if (expanded) return@LaunchedEffect
+                    val paddingTop = with(density) { verticalPadding.toPx() }
+                    val paddingBottom = with(density) { handleSpace.toPx() }
+                    val margin = with(density) { 6.dp.toPx() }
+                    val viewport = height.toFloat()
+                    val maxScroll = (layout.size.height + paddingTop + paddingBottom - viewport)
+                        .coerceAtLeast(0f)
+                    val caretTop = paddingTop + caret.top - margin
+                    val caretBottom = paddingTop + caret.bottom + paddingBottom
+                    val current = verticalScrollState.value.toFloat()
+                    val target = when {
+                        caretTop < current -> caretTop
+                        caretBottom > current + viewport -> caretBottom - viewport
+                        else -> return@LaunchedEffect
+                    }
+                    verticalScrollState.scrollTo(
+                        target.roundToInt().coerceIn(0, maxScroll.toInt())
+                    )
+                }
+            }
+
             Row(modifier = Modifier.fillMaxSize()) {
                 // Divider
                 Box(
@@ -283,7 +325,9 @@ fun CodeEditor(
                         .testTag(EditorTextFieldTag)
                         .focusRequester(editorFocus)
                         .verticalScroll(verticalScrollState)
-                        .padding(start = 8.dp, top = 12.dp, end = 12.dp, bottom = 12.dp),
+                        .padding(start = 8.dp, top = verticalPadding, end = 12.dp, bottom = handleSpace)
+                        .onFocusChanged { focused = it.isFocused },
+                    onTextLayout = { textLayout = it },
                     textStyle = TextStyle(
                         color = palette.text,
                         fontSize = normalizedSettings.fontSizeSp.sp,

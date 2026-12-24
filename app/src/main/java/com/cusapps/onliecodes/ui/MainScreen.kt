@@ -147,6 +147,7 @@ fun MainScreen(
             }
         ) {
             Scaffold(
+                contentWindowInsets = ScaffoldDefaults.contentWindowInsets.union(WindowInsets.ime),
                 topBar = {
                     TopAppBar(
                         title = {
