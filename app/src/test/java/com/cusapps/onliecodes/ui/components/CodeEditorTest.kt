@@ -10,6 +10,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.text.TextLayoutResult
@@ -130,6 +131,36 @@ class CodeEditorTest {
             assertEquals(lineHeightPx, layout.getLineTop(1) - layout.getLineTop(0), 1f)
         }
     }
+
+    @Test
+    @Config(qualifiers = "w360dp-h400dp-mdpi")
+    fun cursorFollowsGoToLineKeepsContextAndRespectsManualScroll() {
+        showEditor((1..80).joinToString("\n") { "line $it" })
+
+        compose.onNodeWithContentDescription("Go to Line").performScrollTo().performClick()
+        compose.onNodeWithTag(GoToLineFieldTag).performTextInput("70")
+        compose.onNodeWithText("Go").performClick()
+        compose.waitForIdle()
+
+        val scrolled = verticalScrollValue()
+        assertTrue(scrolled > 0f)
+
+        compose.onNodeWithTag(EditorTextFieldTag).performSemanticsAction(SemanticsActions.ScrollBy) {
+            it(0f, -10000f)
+        }
+        compose.waitForIdle()
+        assertEquals(0f, verticalScrollValue(), 0.5f)
+
+        compose.onNodeWithContentDescription("Move Cursor Up").performClick()
+        compose.waitForIdle()
+        assertTrue(verticalScrollValue() > 0f)
+    }
+
+    private fun verticalScrollValue(): Float =
+        compose.onNodeWithTag(EditorTextFieldTag)
+            .fetchSemanticsNode()
+            .config[androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange]
+            .value()
 
     private fun currentText(): String {
         compose.waitForIdle()

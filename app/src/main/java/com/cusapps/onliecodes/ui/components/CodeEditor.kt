@@ -57,7 +57,6 @@ import androidx.compose.ui.unit.sp
 import com.cusapps.onliecodes.model.EditorSettings
 import com.cusapps.onliecodes.ui.theme.*
 import java.util.regex.Pattern
-import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalTextApi::class)
 @Composable
@@ -96,6 +95,11 @@ fun CodeEditor(
     var replacement by remember(documentKey) { mutableStateOf("") }
     var matchCase by remember(documentKey) { mutableStateOf(false) }
     var showGoToLine by remember(documentKey) { mutableStateOf(false) }
+    var scrollFollowRequest by remember(documentKey) { mutableIntStateOf(0) }
+
+    fun requestScrollFollow() {
+        scrollFollowRequest++
+    }
 
     val editorFocus = remember { FocusRequester() }
     val findFocus = remember { FocusRequester() }
@@ -124,11 +128,13 @@ fun CodeEditor(
     fun applyEdit(edit: TextEdit) {
         if (edit.text != value.text) onContentChange(edit.text)
         value = TextFieldValue(edit.text, edit.selection)
+        requestScrollFollow()
         runCatching { editorFocus.requestFocus() }
     }
 
     fun selectMatch(match: IntRange) {
         value = value.copy(selection = TextRange(match.first, match.last + 1))
+        requestScrollFollow()
         runCatching { editorFocus.requestFocus() }
     }
 
@@ -253,6 +259,8 @@ fun CodeEditor(
             val handleSpace = 28.dp
             var focused by remember { mutableStateOf(false) }
             var textLayout by remember(value.text) { mutableStateOf<TextLayoutResult?>(null) }
+            var lastHandledFollow by remember(documentKey) { mutableIntStateOf(0) }
+            var lastViewportHeight by remember(documentKey) { mutableIntStateOf(-1) }
 
             // The layout includes a gutter per source line and may wrap onto multiple visual rows.
             val end = value.selection.end
@@ -260,32 +268,39 @@ fun CodeEditor(
             val caret = remember(layout, end) {
                 layout?.getCursorRect(end + lineNumberAt(value.text, end) * gutterChars)
             }
-            if (focused && layout != null && caret != null) {
-                val height = constraints.maxHeight
-                var lastHeight by remember { mutableIntStateOf(height) }
-                LaunchedEffect(layout, caret, constraints) {
-                    // Don't undo a manual scroll when dismissing the keyboard.
-                    val expanded = height > lastHeight
-                    lastHeight = height
-                    if (expanded) return@LaunchedEffect
-                    val paddingTop = with(density) { verticalPadding.toPx() }
-                    val paddingBottom = with(density) { handleSpace.toPx() }
-                    val margin = with(density) { 6.dp.toPx() }
-                    val viewport = height.toFloat()
-                    val maxScroll = (layout.size.height + paddingTop + paddingBottom - viewport)
-                        .coerceAtLeast(0f)
-                    val caretTop = paddingTop + caret.top - margin
-                    val caretBottom = paddingTop + caret.bottom + paddingBottom
-                    val current = verticalScrollState.value.toFloat()
-                    val target = when {
-                        caretTop < current -> caretTop
-                        caretBottom > current + viewport -> caretBottom - viewport
-                        else -> return@LaunchedEffect
-                    }
-                    verticalScrollState.scrollTo(
-                        target.roundToInt().coerceIn(0, maxScroll.toInt())
-                    )
+            val viewportHeight = constraints.maxHeight
+            val expectedTransformedLength = value.text.length + lineCount * gutterChars
+            LaunchedEffect(scrollFollowRequest, layout, caret, viewportHeight, focused, findVisible) {
+                val heightChanged = lastViewportHeight >= 0 && viewportHeight != lastViewportHeight
+                val shrank = heightChanged && viewportHeight < lastViewportHeight
+                lastViewportHeight = viewportHeight
+                if (layout == null || caret == null) return@LaunchedEffect
+                val requested = scrollFollowRequest != lastHandledFollow
+                // A follow request raised while typing must wait for the layout of the new text.
+                if (requested && layout.layoutInput.text.length != expectedTransformedLength) {
+                    return@LaunchedEffect
                 }
+                // Only follow explicit cursor/edit actions, or keep the cursor visible when the
+                // keyboard shrinks the viewport. Layout changes from settings or manual scrolling
+                // must not pull the viewport back to the cursor.
+                if (!requested && !(shrank && focused && !findVisible)) return@LaunchedEffect
+                val geometry = CursorScrollGeometry(
+                    viewportHeight = viewportHeight.toFloat(),
+                    contentHeight = layout.size.height.toFloat(),
+                    paddingTop = with(density) { verticalPadding.toPx() },
+                    paddingBottom = with(density) { handleSpace.toPx() },
+                    cursorTop = caret.top,
+                    cursorBottom = caret.bottom,
+                    lineHeight = layout.getLineBottom(0) - layout.getLineTop(0)
+                )
+                val target = CursorAutoScroll.targetScroll(
+                    geometry,
+                    verticalScrollState.value.toFloat()
+                )
+                if (target != null) {
+                    verticalScrollState.scrollTo(target)
+                }
+                lastHandledFollow = scrollFollowRequest
             }
 
             Row(modifier = Modifier.fillMaxSize()) {
@@ -302,8 +317,10 @@ fun CodeEditor(
                     value = value,
                     onValueChange = { changed ->
                         val textChanged = changed.text != value.text
+                        val selectionChanged = changed.selection != value.selection
                         value = changed
                         if (textChanged) onContentChange(changed.text)
+                        if (textChanged || selectionChanged) requestScrollFollow()
                     },
                     modifier = Modifier
                         .weight(1f)
