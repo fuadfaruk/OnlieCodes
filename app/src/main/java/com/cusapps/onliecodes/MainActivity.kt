@@ -143,6 +143,7 @@ class MainActivity : ComponentActivity() {
                     onToggleTheme = { toggleTheme() },
                     editorSettings = editorSettings,
                     onEditorSettingsChange = { updateEditorSettings(it) },
+                    activeDocumentState = editor.activeEditingState,
                     isRestoringSession = isRestoringSession
                 )
             }

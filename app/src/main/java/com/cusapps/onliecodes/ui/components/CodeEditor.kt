@@ -54,6 +54,7 @@ import androidx.compose.ui.text.style.TextIndent
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import com.cusapps.onliecodes.model.DocumentEditingState
 import com.cusapps.onliecodes.model.EditorSettings
 import com.cusapps.onliecodes.ui.theme.*
 import java.util.regex.Pattern
@@ -65,16 +66,26 @@ fun CodeEditor(
     onContentChange: (String) -> Unit,
     modifier: Modifier = Modifier,
     documentKey: Any? = null,
-    settings: EditorSettings = EditorSettings()
+    settings: EditorSettings = EditorSettings(),
+    editingState: DocumentEditingState? = null
 ) {
     val palette = LocalEditorPalette.current
     val normalizedSettings = settings.normalized()
-    var value by remember(documentKey) { mutableStateOf(TextFieldValue(content)) }
+    var value by remember(documentKey) {
+        mutableStateOf(
+            TextFieldValue(
+                content,
+                selection = editingState?.clampedSelection(content.length) ?: TextRange(0)
+            )
+        )
+    }
     val lineCount = value.text.count { it == '\n' } + 1
     val gutterChars = lineCount.toString().length + GUTTER_SEPARATOR.length
     val syntaxTransformation = remember(palette) { CodeSyntaxTransformation(palette) }
-    val verticalScrollState = rememberScrollState()
-    val horizontalScrollState = rememberScrollState()
+    val fallbackVerticalScroll = rememberScrollState()
+    val fallbackHorizontalScroll = rememberScrollState()
+    val verticalScrollState = editingState?.verticalScroll ?: fallbackVerticalScroll
+    val horizontalScrollState = editingState?.horizontalScroll ?: fallbackHorizontalScroll
     val density = LocalDensity.current
     val textMeasurer = rememberTextMeasurer()
     val longestLineChars = remember(value.text) {
@@ -104,7 +115,11 @@ fun CodeEditor(
     val editorFocus = remember { FocusRequester() }
     val findFocus = remember { FocusRequester() }
 
-    LaunchedEffect(content) {
+    LaunchedEffect(value.selection, documentKey, editingState) {
+        editingState?.selection = value.selection
+    }
+
+    LaunchedEffect(content, documentKey) {
         if (content != value.text) {
             value = TextFieldValue(
                 text = content,
@@ -113,6 +128,13 @@ fun CodeEditor(
                     value.selection.end.coerceIn(0, content.length)
                 )
             )
+        }
+    }
+    LaunchedEffect(documentKey, editingState) {
+        val state = editingState ?: return@LaunchedEffect
+        val clamped = state.clampedSelection(value.text.length)
+        if (value.selection != clamped) {
+            value = value.copy(selection = clamped)
         }
     }
 
@@ -128,12 +150,15 @@ fun CodeEditor(
     fun applyEdit(edit: TextEdit) {
         if (edit.text != value.text) onContentChange(edit.text)
         value = TextFieldValue(edit.text, edit.selection)
+        editingState?.selection = edit.selection
         requestScrollFollow()
         runCatching { editorFocus.requestFocus() }
     }
 
     fun selectMatch(match: IntRange) {
-        value = value.copy(selection = TextRange(match.first, match.last + 1))
+        val selection = TextRange(match.first, match.last + 1)
+        value = value.copy(selection = selection)
+        editingState?.selection = selection
         requestScrollFollow()
         runCatching { editorFocus.requestFocus() }
     }
@@ -319,6 +344,7 @@ fun CodeEditor(
                         val textChanged = changed.text != value.text
                         val selectionChanged = changed.selection != value.selection
                         value = changed
+                        editingState?.selection = changed.selection
                         if (textChanged) onContentChange(changed.text)
                         if (textChanged || selectionChanged) requestScrollFollow()
                     },

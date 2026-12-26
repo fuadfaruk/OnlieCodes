@@ -15,8 +15,10 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.sp
+import com.cusapps.onliecodes.model.DocumentEditingState
 import com.cusapps.onliecodes.model.EditorSettings
 import com.cusapps.onliecodes.ui.theme.OnlieCodesTheme
+import androidx.compose.ui.text.TextRange
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -161,6 +163,96 @@ class CodeEditorTest {
             .fetchSemanticsNode()
             .config[androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange]
             .value()
+
+    @Test
+    @Config(qualifiers = "w360dp-h300dp-mdpi")
+    fun restoringDocumentKeyRestoresCursorSelectionAndVerticalScroll() {
+        val states = mapOf("a" to DocumentEditingState(), "b" to DocumentEditingState())
+        var activeKey by mutableStateOf("a")
+        val contents = mapOf(
+            "a" to (1..80).joinToString("\n") { "alpha line $it" },
+            "b" to (1..80).joinToString("\n") { "beta line $it" }
+        )
+        compose.setContent {
+            OnlieCodesTheme {
+                CodeEditor(
+                    content = contents.getValue(activeKey),
+                    onContentChange = {},
+                    documentKey = activeKey,
+                    editingState = states.getValue(activeKey)
+                )
+            }
+        }
+
+        fun setSelection(selection: TextRange) {
+            compose.onNodeWithTag(EditorTextFieldTag).performTextInputSelection(selection)
+        }
+
+        setSelection(TextRange(500, 520))
+        compose.waitForIdle()
+        compose.onNodeWithTag(EditorTextFieldTag).performSemanticsAction(SemanticsActions.ScrollBy) {
+            it(0f, 10000f)
+        }
+        compose.waitForIdle()
+        val firstScroll = verticalScrollValue()
+        assertTrue(firstScroll > 0f)
+        val firstSelection = states.getValue("a").selection
+
+        compose.runOnIdle { activeKey = "b" }
+        compose.waitForIdle()
+        assertEquals(0f, verticalScrollValue(), 0.5f)
+
+        compose.runOnIdle { activeKey = "a" }
+        compose.waitForIdle()
+        assertEquals(firstSelection, states.getValue("a").selection)
+        assertEquals(firstScroll, verticalScrollValue(), 0.5f)
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h300dp-mdpi")
+    fun restoringDocumentKeyRestoresHorizontalScroll() {
+        val states = mapOf("a" to DocumentEditingState(), "b" to DocumentEditingState())
+        var activeKey by mutableStateOf("a")
+        val longLine = "x".repeat(400)
+        compose.setContent {
+            OnlieCodesTheme {
+                CodeEditor(
+                    content = longLine,
+                    onContentChange = {},
+                    documentKey = activeKey,
+                    settings = EditorSettings(softWrap = false),
+                    editingState = states.getValue(activeKey)
+                )
+            }
+        }
+
+        compose.onNodeWithTag(EditorTextFieldTag).performSemanticsAction(SemanticsActions.ScrollBy) {
+            it(500f, 0f)
+        }
+        compose.waitForIdle()
+        val horizontal = compose.onNodeWithTag(EditorTextFieldTag)
+            .fetchSemanticsNode()
+            .config[androidx.compose.ui.semantics.SemanticsProperties.HorizontalScrollAxisRange]
+            .value()
+        assertTrue(horizontal > 0f)
+
+        compose.runOnIdle { activeKey = "b" }
+        compose.waitForIdle()
+        compose.runOnIdle { activeKey = "a" }
+        compose.waitForIdle()
+        assertEquals(
+            horizontal,
+            compose.onNodeWithTag(EditorTextFieldTag)
+                .fetchSemanticsNode()
+                .config[androidx.compose.ui.semantics.SemanticsProperties.HorizontalScrollAxisRange]
+                .value(),
+            0.5f
+        )
+    }
+
+    private fun androidx.compose.ui.test.SemanticsNodeInteraction.performTextInputSelection(selection: TextRange) {
+        performSemanticsAction(SemanticsActions.SetSelection) { it(selection.start, selection.end, false) }
+    }
 
     private fun currentText(): String {
         compose.waitForIdle()

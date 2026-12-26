@@ -1,6 +1,7 @@
 package com.cusapps.onliecodes.model
 
 import android.net.Uri
+import androidx.compose.ui.text.TextRange
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
@@ -695,6 +696,94 @@ class EditorSessionTest {
             assertNull(switchedTo)
             assertTrue(writes.isEmpty())
         }
+    }
+
+    @Test
+    fun eachOpenDocumentRetainsIndependentEditingState() = runBlocking {
+        editor.openFile(first)
+        val firstState = editor.activeEditingState!!
+        firstState.selection = TextRange(2, 4)
+        firstState.verticalScroll.scrollTo(120)
+        firstState.horizontalScroll.scrollTo(40)
+        editor.openFile(second)
+        val secondState = editor.activeEditingState!!
+        secondState.selection = TextRange(1)
+
+        editor.selectFile(first.uri)
+
+        assertSame(firstState, editor.activeEditingState)
+        assertEquals(TextRange(2, 4), editor.activeEditingState!!.selection)
+        assertEquals(120, editor.activeEditingState!!.verticalScroll.value)
+        assertEquals(40, editor.activeEditingState!!.horizontalScroll.value)
+        editor.selectFile(second.uri)
+        assertSame(secondState, editor.activeEditingState)
+        assertEquals(TextRange(1), editor.activeEditingState!!.selection)
+    }
+
+    @Test
+    fun closingTabReleasesItsEditingStateWithoutAffectingOtherTabs() {
+        editor.openFile(first)
+        val firstState = editor.activeEditingState!!
+        editor.openFile(second)
+        val secondState = editor.activeEditingState!!
+
+        editor.requestCloseTab(first.uri)
+        assertSame(secondState, editor.activeEditingState)
+        editor.openFile(first)
+
+        assertNotSame(firstState, editor.activeEditingState)
+        assertSame(secondState, editor.editingStateFor(second))
+    }
+
+    @Test
+    fun renamingDocumentMigratesItsEditingState() {
+        editor.openFile(first)
+        val state = editor.activeEditingState!!
+        state.selection = TextRange(3)
+        val renamedUri = Uri.parse("content://files/renamed.kt")
+
+        editor.renameFile(first.uri, "renamed.kt", renamedUri)
+
+        assertSame(state, editor.activeEditingState)
+        assertEquals(TextRange(3), editor.activeEditingState!!.selection)
+        val recreated = editor.editingStateFor(first)
+        assertNotSame(state, recreated)
+    }
+
+    @Test
+    fun restoringFilesDropsEditingStateForRemovedDocuments() {
+        editor.openFile(first)
+        val firstState = editor.activeEditingState!!
+
+        editor.restoreFiles(listOf(second), second.uri)
+
+        assertNotSame(firstState, editor.editingStateFor(first))
+        assertSame(second, editor.activeFile)
+    }
+
+    @Test
+    fun projectSwitchReleasesAllDocumentEditingState() {
+        editor.openFile(first)
+        val firstState = editor.activeEditingState!!
+        editor.requestSwitchProject(nextProject)
+
+        editor.discardPendingChanges()
+        editor.restoreFiles(listOf(first), first.uri)
+
+        assertNotSame(firstState, editor.activeEditingState)
+    }
+
+    @Test
+    fun editingStateClampsSelectionToDocumentLength() {
+        val state = DocumentEditingState()
+        state.selection = TextRange(50, 10)
+
+        assertEquals(TextRange(3, 3), state.clampedSelection(3))
+        assertEquals(TextRange(0, 0), state.clampedSelection(-4))
+        state.selection = TextRange(0, 2)
+        assertEquals(TextRange(0, 2), state.clampedSelection(2))
+        state.selection = TextRange(1, 4)
+        assertEquals(TextRange(1, 2), state.clampedSelection(2))
     }
 
     private fun recordSessionChanges(

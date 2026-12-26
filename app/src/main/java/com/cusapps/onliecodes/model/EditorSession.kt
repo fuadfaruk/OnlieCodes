@@ -27,9 +27,16 @@ class EditorSession(
         private set
     var errorTitle by mutableStateOf("Action Failed")
         private set
+    private val editingStates = mutableMapOf<Uri, DocumentEditingState>()
 
     val activeFile: OpenFile?
         get() = openFiles.find { it.uri == activeFileUri }
+
+    val activeEditingState: DocumentEditingState?
+        get() = activeFile?.let { editingStateFor(it) }
+
+    fun editingStateFor(file: OpenFile): DocumentEditingState =
+        editingStates.getOrPut(file.uri) { DocumentEditingState() }
 
     val filesPendingSave: List<OpenFile>?
         get() = pendingAction?.let { modifiedFilesFor(it) }
@@ -65,6 +72,10 @@ class EditorSession(
 
     fun renameFile(uri: Uri, name: String, newUri: Uri = uri) {
         if (pendingAction == PendingAction.CloseTab(uri)) pendingAction = PendingAction.CloseTab(newUri)
+        if (uri != newUri) {
+            editingStates.remove(newUri)
+            editingStates.remove(uri)?.let { editingStates[newUri] = it }
+        }
         updateFiles(
             openFiles.map { if (it.uri == uri) it.copy(uri = newUri, name = name) else it },
             if (activeFileUri == uri) newUri else activeFileUri
@@ -110,6 +121,8 @@ class EditorSession(
     }
 
     private fun updateFiles(files: List<OpenFile>, activeUri: Uri? = activeFileUri) {
+        val openUris = files.mapTo(HashSet()) { it.uri }
+        editingStates.keys.retainAll(openUris)
         openFiles = files
         activeFileUri = activeUri?.takeIf { uri -> files.any { it.uri == uri } }
             ?: files.lastOrNull()?.uri

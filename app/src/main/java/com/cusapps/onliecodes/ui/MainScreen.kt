@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.cusapps.onliecodes.model.DocumentEditingState
 import com.cusapps.onliecodes.model.EditorSettings
 import com.cusapps.onliecodes.model.OpenFile
 import com.cusapps.onliecodes.model.ProjectFile
@@ -66,6 +67,7 @@ fun MainScreen(
     onToggleTheme: () -> Unit,
     editorSettings: EditorSettings = EditorSettings(),
     onEditorSettingsChange: (EditorSettings) -> Unit = {},
+    activeDocumentState: DocumentEditingState? = null,
     isRestoringSession: Boolean = false
 ) {
     var showSidebar by remember { mutableStateOf(true) }
@@ -284,7 +286,8 @@ fun MainScreen(
                                     onContentChange = onContentChange,
                                     modifier = Modifier.fillMaxSize(),
                                     documentKey = activeFile.uri,
-                                    settings = editorSettings
+                                    settings = editorSettings,
+                                    editingState = activeDocumentState
                                 )
                             }
                         } else {

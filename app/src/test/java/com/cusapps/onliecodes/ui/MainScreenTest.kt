@@ -33,10 +33,14 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
+import com.cusapps.onliecodes.model.DocumentEditingState
 import com.cusapps.onliecodes.model.EditorSettings
 import com.cusapps.onliecodes.model.OpenFile
 import com.cusapps.onliecodes.model.ProjectFile
+import com.cusapps.onliecodes.ui.components.EditorTextFieldTag
 import com.cusapps.onliecodes.ui.theme.OnlieCodesTheme
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.text.TextRange
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -157,6 +161,95 @@ class MainScreenTest {
         compose.onNodeWithText("Close").performClick()
         compose.onNodeWithText(file.relativePath).assertDoesNotExist()
         compose.onNodeWithText(file.name).assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h300dp-mdpi")
+    fun switchingTabsRestoresEachDocumentsCursorSelectionAndScroll() {
+        val longFirst = (1..120).joinToString("\n") { "first line $it" }
+        val longSecond = (1..120).joinToString("\n") { "second line $it" }
+        val files = listOf(
+            OpenFile(Uri.parse("content://files/first.kt"), "first.kt", longFirst),
+            OpenFile(Uri.parse("content://files/second.kt"), "second.kt", longSecond)
+        )
+        val states = files.associate { it.uri to DocumentEditingState() }
+        var active by mutableStateOf(files.first())
+        compose.setContent {
+            OnlieCodesTheme {
+                MainScreen(
+                    projectName = "Project",
+                    projectFiles = emptyList(),
+                    openFiles = files,
+                    activeFile = active,
+                    projectMissing = false,
+                    filesPendingSave = null,
+                    isSaving = false,
+                    errorMessage = null,
+                    errorTitle = "Action Failed",
+                    onOpenFolderClick = {},
+                    onSelectProjectClick = {},
+                    onInitializeProjectClick = {},
+                    onProjectMissingDismissed = {},
+                    onFileClick = {},
+                    onToggleExpand = {},
+                    onTabSelect = { active = it },
+                    onTabClose = {},
+                    onContentChange = {},
+                    onSaveClick = {},
+                    onSaveChanges = {},
+                    onDiscardChanges = {},
+                    onCancelChanges = {},
+                    onErrorDismissed = {},
+                    onCreateFile = { _, _ -> },
+                    onCreateFolder = { _, _ -> },
+                    onDeleteFile = {},
+                    onRenameFile = { _, _ -> },
+                    isDarkTheme = true,
+                    onToggleTheme = {},
+                    activeDocumentState = states.getValue(active.uri)
+                )
+            }
+        }
+
+        fun editorVerticalScroll(): Float =
+            compose.onNodeWithTag(EditorTextFieldTag)
+                .fetchSemanticsNode()
+                .config[androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange]
+                .value()
+
+        fun scrollToBottom() {
+            compose.onNodeWithTag(EditorTextFieldTag).performSemanticsAction(SemanticsActions.ScrollBy) {
+                it(0f, 10000f)
+            }
+            compose.waitForIdle()
+        }
+
+        scrollToBottom()
+        val firstScroll = editorVerticalScroll()
+        assertTrue(firstScroll > 0f)
+        states.getValue(files[0].uri).selection = TextRange(200, 230)
+        val firstSelection = states.getValue(files[0].uri).selection
+
+        compose.onNodeWithText("second.kt").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+        assertEquals(files[1].uri, active.uri)
+        assertEquals(0f, editorVerticalScroll(), 0.5f)
+        assertEquals(TextRange(0), states.getValue(files[1].uri).selection)
+
+        scrollToBottom()
+        val secondScroll = editorVerticalScroll()
+        assertTrue(secondScroll > 0f)
+
+        compose.onNodeWithText("first.kt").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+        assertEquals(files[0].uri, active.uri)
+        assertEquals(firstScroll, editorVerticalScroll(), 0.5f)
+        assertEquals(firstSelection, states.getValue(files[0].uri).selection)
+
+        compose.onNodeWithText("second.kt").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+        assertEquals(files[1].uri, active.uri)
+        assertEquals(secondScroll, editorVerticalScroll(), 0.5f)
     }
 
     private fun assertSingleLineEllipsis(node: SemanticsNodeInteraction) {
